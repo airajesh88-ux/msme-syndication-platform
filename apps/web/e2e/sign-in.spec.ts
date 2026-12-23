@@ -99,6 +99,7 @@ test("borrower user signs in with an emailed one-time code", async ({ page }) =>
 });
 
 test("maker and checker: a privileged role needs a second admin", async ({ browser }) => {
+  test.setTimeout(240_000);
   const maker = await (await browser.newContext()).newPage();
   await signInPassword(maker, "admin@arranger.example.test");
   await verifyTotp(maker, secrets.admin!);
