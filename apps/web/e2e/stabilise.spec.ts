@@ -48,7 +48,7 @@ test("invitations: send, see in the list, withdraw", async ({ page }) => {
   await f.getByLabel("Name").fill("E2E Invitee");
   await f.getByLabel("Email").fill(email);
   await f.getByLabel("Organisation").selectOption({ label: "Shakti Textiles (synthetic) (borrower)" });
-  await f.getByLabel("Role").selectOption("borrower_finance");
+  await f.getByLabel("Role", { exact: true }).selectOption("borrower_finance");
   await f.getByRole("button", { name: "Send invitation" }).click();
   await ok(page, "Invitation sent");
   await page.reload();
@@ -108,7 +108,7 @@ test("role matrix change is proposed by an admin and rejected by risk", async ({
   await signInFresh(a, "admin@arranger.example.test");
   await a.goto("/admin/roles");
   const f = form(a, "Propose change");
-  await f.getByLabel("Role").selectOption({ label: "Relationship manager" });
+  await f.getByLabel("Role", { exact: true }).selectOption({ label: "Relationship manager" });
   await f.getByLabel("Reason").fill("E2E: try adding report preparation");
   await f.getByLabel(/Add permissions/).selectOption(["report.prepare"]);
   await f.getByRole("button", { name: "Propose change" }).click();
@@ -179,7 +179,7 @@ test("relationship manager invites a borrower user; lender admin invites into ow
   await f.getByLabel("Name").fill("RM Invitee");
   await f.getByLabel("Email").fill(`rm.${Date.now()}@castings.example.test`);
   await f.getByLabel("Organisation").selectOption({ label: "Precision Castings Pvt Ltd (synthetic) (borrower)" });
-  await f.getByLabel("Role").selectOption("borrower_finance");
+  await f.getByLabel("Role", { exact: true }).selectOption("borrower_finance");
   await f.getByRole("button", { name: "Send invitation" }).click();
   await ok(rm, "Invitation sent");
 
@@ -191,7 +191,7 @@ test("relationship manager invites a borrower user; lender admin invites into ow
   await expect(g.getByLabel("Organisation").locator("option")).toHaveCount(1);
   await g.getByLabel("Name").fill("NBFC Credit");
   await g.getByLabel("Email").fill(`credit.${Date.now()}@nbfc.example.test`);
-  await g.getByLabel("Role").selectOption("lender_credit");
+  await g.getByLabel("Role", { exact: true }).selectOption("lender_credit");
   await g.getByRole("button", { name: "Send invitation" }).click();
   await ok(la, "Invitation sent");
 });
