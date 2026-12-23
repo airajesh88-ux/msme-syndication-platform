@@ -1,0 +1,88 @@
+import { ROLES, can } from "@msme/authz";
+import { getUserDetail, listOrgs } from "@msme/core";
+import { ActionForm } from "@/components/action-form";
+import { Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
+import { requireSession } from "@/lib/session";
+import { assignRoleAction, forceSignOutAction, resetMfaAction, revokeRoleAction, userStatusAction } from "../../actions";
+
+export default async function UserDetail({ params }: { params: Promise<{ id: string }> }) {
+  const s = await requireSession();
+  const { id } = await params;
+  const [{ user, memberships, sessions }, orgs] = await Promise.all([getUserDetail(s.ctx, id), listOrgs(s.ctx)]);
+  const self = user.id === s.user.id;
+  return (
+    <>
+      <h1>{user.name}</h1>
+      <p className="text-sm text-slate-600">{user.email} · created {fmtDate(user.createdAt)} · {user.status === "active" ? <Badge tone="green">Active</Badge> : <Badge tone="red">Deactivated</Badge>} {user.twoFactorEnabled && <Badge tone="green">Authenticator app</Badge>}</p>
+      {self && <p className="text-sm text-amber-800">You cannot change your own roles, status or second factor.</p>}
+      <Card title="Roles">
+        <table>
+          <thead><tr><th>Role</th><th>Organisation</th><th>Approval limit</th><th>Status</th><th>Since</th><th /></tr></thead>
+          <tbody>
+            {memberships.map((m) => (
+              <tr key={m.id}>
+                <td>{ROLES[m.roleKey as keyof typeof ROLES]?.name ?? m.roleKey}</td>
+                <td>{m.orgName}</td>
+                <td>{fmtPaise(m.limit)}</td>
+                <td>{m.status === "active" ? <Badge tone="green">Active</Badge> : <Badge>Removed</Badge>}</td>
+                <td>{fmtDate(m.createdAt)}</td>
+                <td>
+                  {m.status === "active" && can(s.principal, "user.role.assign", { targetUserId: user.id }) && (
+                    <ActionForm action={revokeRoleAction} submit="Remove" submitClassName={btnSecondaryCls} className="flex gap-2">
+                      <input type="hidden" name="membershipId" value={m.id} />
+                      <input type="hidden" name="userId" value={user.id} />
+                      <input name="reason" required minLength={5} placeholder="Reason" className={inputCls} />
+                    </ActionForm>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+      {!self && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Card title="Assign a role">
+            <ActionForm action={assignRoleAction} submit="Assign role">
+              <input type="hidden" name="userId" value={user.id} />
+              <Field label="Organisation">
+                <select name="orgId" className={inputCls}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+              </Field>
+              <Field label="Role" hint="Privileged roles need a second person to approve.">
+                <select name="roleKey" className={inputCls}>
+                  {Object.entries(ROLES).filter(([k]) => k !== "super_admin").map(([k, r]) => <option key={k} value={k}>{r.name} ({r.orgType}){r.privileged ? " · privileged" : ""}</option>)}
+                </select>
+              </Field>
+              <Field label="Credit approval limit in rupees (credit roles only)"><input name="limitRupees" type="number" min="0" className={inputCls} /></Field>
+              <Field label="Reason"><input name="reason" required minLength={5} className={inputCls} /></Field>
+            </ActionForm>
+          </Card>
+          <Card title="Account controls">
+            <div className="space-y-4">
+              <ActionForm action={forceSignOutAction} submit="Sign out of every session" submitClassName={btnSecondaryCls}>
+                <input type="hidden" name="userId" value={user.id} />
+              </ActionForm>
+              <ActionForm action={userStatusAction} submit={user.status === "active" ? "Deactivate user" : "Reactivate user"} submitClassName={user.status === "active" ? btnDangerCls : btnSecondaryCls}>
+                <input type="hidden" name="userId" value={user.id} />
+                <input type="hidden" name="status" value={user.status === "active" ? "deactivated" : "active"} />
+                <Field label="Reason"><input name="reason" required minLength={5} className={inputCls} /></Field>
+              </ActionForm>
+              <ActionForm action={resetMfaAction} submit="Reset second factor" submitClassName={btnDangerCls} confirm="Reset this user's second factor? They will have to enrol again.">
+                <input type="hidden" name="userId" value={user.id} />
+                <Field label="How you confirmed their identity" hint="For example: video call with photo ID matched to HR records."><input name="identityCheck" required minLength={10} className={inputCls} /></Field>
+              </ActionForm>
+            </div>
+          </Card>
+        </div>
+      )}
+      <Card title="Active sessions">
+        <table>
+          <thead><tr><th>Started</th><th>Last active</th><th>Second factor checked</th><th>IP</th></tr></thead>
+          <tbody>
+            {sessions.map((x) => <tr key={x.id}><td>{fmtDate(x.createdAt)}</td><td>{fmtDate(x.updatedAt)}</td><td>{fmtDate(x.mfaVerifiedAt)}</td><td>{x.ip ?? "—"}</td></tr>)}
+          </tbody>
+        </table>
+      </Card>
+    </>
+  );
+}

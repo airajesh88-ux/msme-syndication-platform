@@ -1,0 +1,119 @@
+import { expect, test } from "@playwright/test";
+import { ageSession, db, enrolTotp, latestMail, PW, signInPassword, totp } from "./helpers";
+
+test.describe.configure({ mode: "serial" });
+const secrets: Record<string, string> = {};
+
+test("staff: password, forced authenticator enrolment, then code at every sign-in", async ({ page }) => {
+  await signInPassword(page, "admin@arranger.example.test");
+  secrets.admin = await enrolTotp(page);
+  await expect(page).toHaveURL(/\/staff/);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await signInPassword(page, "admin@arranger.example.test");
+  await expect(page).toHaveURL(/\/sign-in\/two-factor/);
+  await page.getByLabel("Authenticator code").fill(totp(secrets.admin));
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page).toHaveURL(/\/staff/);
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "Admin and controls console" })).toBeVisible();
+});
+
+test("lockout after five wrong passwords", async ({ page }) => {
+  for (let i = 0; i < 5; i++) await signInPassword(page, "portfolio@arranger.example.test", "wrong-password-xyz");
+  await signInPassword(page, "portfolio@arranger.example.test", PW);
+  await expect(page.getByRole("alert")).toContainText(/locked/i);
+  await db.query("update auth_user set locked_until = null, failed_sign_in_count = 0 where email = 'portfolio@arranger.example.test'");
+});
+
+test("idle session expiry signs the user out", async ({ page }) => {
+  await signInPassword(page, "admin@arranger.example.test");
+  await page.getByLabel("Authenticator code").fill(totp(secrets.admin!));
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page).toHaveURL(/\/staff/);
+  await ageSession("admin@arranger.example.test", "updated_at", 16);
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/sign-in\?reason=idle/);
+});
+
+test("step-up is required for a role change after 10 minutes", async ({ page }) => {
+  await signInPassword(page, "admin@arranger.example.test");
+  await page.getByLabel("Authenticator code").fill(totp(secrets.admin!));
+  await page.getByRole("button", { name: "Verify" }).click();
+  await ageSession("admin@arranger.example.test", "mfa_verified_at", 11);
+  const u = await db.query("select id from auth_user where email = 'rm@arranger.example.test'");
+  await page.goto(`/admin/users/${u.rows[0].id}`);
+  await page.getByLabel("Role", { exact: false }).first().selectOption("support");
+  await page.getByLabel("Reason").first().fill("Needs read-only help desk access");
+  await page.getByRole("button", { name: "Assign role" }).click();
+  await page.getByRole("link", { name: "Confirm with your second factor" }).click();
+  await expect(page).toHaveURL(/\/step-up/);
+  await page.getByLabel("Authenticator code").fill(totp(secrets.admin!, Date.now() + 30_000));
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await page.getByLabel("Reason").first().fill("Needs read-only help desk access");
+  await page.getByRole("button", { name: "Assign role" }).click();
+  await expect(page.getByText("Role assigned")).toBeVisible();
+});
+
+test("lender invitation: accept, set password, enrol second factor", async ({ page }) => {
+  await signInPassword(page, "admin@arranger.example.test");
+  await page.getByLabel("Authenticator code").fill(totp(secrets.admin!, Date.now() + 60_000));
+  await page.getByRole("button", { name: "Verify" }).click();
+  await page.goto("/admin/users");
+  await page.getByLabel("Name").fill("E2E Lender Viewer");
+  await page.getByLabel("Email").fill("e2e.viewer@bank.example.test");
+  await page.getByLabel("Organisation").selectOption({ label: "Demo Bank Ltd (synthetic) (lender)" });
+  await page.getByLabel("Role", { exact: false }).selectOption("lender_viewer");
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.getByText("Invitation sent")).toBeVisible();
+  const token = (await latestMail("e2e.viewer@bank.example.test")).match(/\/invite\/([A-Za-z0-9_-]+)/)![1];
+  await page.context().clearCookies();
+  await page.goto(`/invite/${token}`);
+  await page.getByLabel("Choose a password").fill("E2E-Lender-Pass-2026");
+  await page.getByLabel("Repeat the password").fill("E2E-Lender-Pass-2026");
+  await page.getByRole("button", { name: "Accept invitation" }).click();
+  await enrolTotp(page, "E2E-Lender-Pass-2026");
+  await expect(page).toHaveURL(/\/lender/);
+  // Lenders cannot open the admin console.
+  const res = await page.goto("/admin");
+  expect(res?.status()).toBe(404);
+  // The link is single use.
+  await page.goto(`/invite/${token}`);
+  await expect(page.getByText(/already been used/)).toBeVisible();
+});
+
+test("borrower user signs in with an emailed one-time code", async ({ page }) => {
+  await page.goto("/sign-in/code");
+  await page.getByLabel("Email").fill("accounts@castings.example.test");
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await expect(page.getByText(/a code is on its way/)).toBeVisible();
+  const code = (await latestMail("accounts@castings.example.test")).match(/\b(\d{6})\b/)![1]!;
+  await page.getByLabel("Code").fill(code);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/borrower/);
+});
+
+test("maker and checker: a privileged role needs a second admin", async ({ browser }) => {
+  const maker = await (await browser.newContext()).newPage();
+  await signInPassword(maker, "admin@arranger.example.test");
+  await maker.getByLabel("Authenticator code").fill(totp(secrets.admin!, Date.now() + 90_000));
+  await maker.getByRole("button", { name: "Verify" }).click();
+  const u = await db.query("select id from auth_user where email = 'analyst@arranger.example.test'");
+  await maker.goto(`/admin/users/${u.rows[0].id}`);
+  await maker.getByLabel("Role", { exact: false }).first().selectOption("credit_officer");
+  await maker.getByLabel("Credit approval limit in rupees (credit roles only)").fill("5000000");
+  await maker.getByLabel("Reason").first().fill("Promoted to credit officer");
+  await maker.getByRole("button", { name: "Assign role" }).click();
+  await expect(maker.getByText(/waiting for a second person/)).toBeVisible();
+  await maker.goto("/admin/approvals");
+  await expect(maker.getByRole("button", { name: "Cancel my request" })).toBeVisible();
+  await expect(maker.getByRole("button", { name: "Approve" })).toHaveCount(0);
+
+  const checker = await (await browser.newContext()).newPage();
+  await signInPassword(checker, "admin2@arranger.example.test");
+  const secret2 = await enrolTotp(checker);
+  await checker.goto("/admin/approvals");
+  await checker.getByPlaceholder("Checker comment").first().fill("HR letter checked");
+  await checker.getByRole("button", { name: "Approve" }).first().click();
+  await expect(checker.getByText("Approved and applied")).toBeVisible();
+  expect(secret2).toBeTruthy();
+});

@@ -1,0 +1,63 @@
+import { z } from "zod";
+
+/**
+ * Environment schema. Every process (web, jobs, scripts) loads config through
+ * loadEnv(), which fails fast with a readable message when something is missing.
+ */
+const bool = z
+  .enum(["true", "false", "1", "0"])
+  .optional()
+  .transform((v) => v === "true" || v === "1");
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  APP_ENV: z.enum(["local", "test", "preview", "staging", "production-poc"]).default("local"),
+  DATABASE_URL: z.string().url(),
+  /** Role the app switches to inside every transaction, so RLS and grants apply. */
+  DB_APP_ROLE: z.string().default("app_rw"),
+  BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
+  BETTER_AUTH_URL: z.string().url().default("http://localhost:3000"),
+  /** 32-byte key, base64. Local stand-in for a cloud KMS key (KmsAdapter). */
+  FIELD_ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, "base64").length === 32, "FIELD_ENCRYPTION_KEY must be 32 bytes, base64"),
+  /** Separate key for keyed lookup hashes of sensitive fields. */
+  FIELD_HASH_KEY: z.string().min(32),
+  CRON_SECRET: z.string().min(16).optional(),
+  /** Shows the synthetic mail and SMS outbox at /dev/outbox?key=... Never on with real data. */
+  DEV_OUTBOX_KEY: z.string().min(16).optional(),
+  CHECK_BREACHED_PASSWORDS: bool,
+  ADMIN_IP_ALLOWLIST_ENFORCED: bool,
+  // Staff single sign-on (OIDC). Optional until the identity provider is chosen (SPEC 14.4).
+  STAFF_OIDC_PROVIDER_ID: z.string().optional(),
+  STAFF_OIDC_DISCOVERY_URL: z.string().url().optional(),
+  STAFF_OIDC_CLIENT_ID: z.string().optional(),
+  STAFF_OIDC_CLIENT_SECRET: z.string().optional(),
+  STAFF_OIDC_ALLOWED_DOMAIN: z.string().optional(),
+  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
+  SENTRY_DSN: z.string().url().optional(),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+let cached: Env | undefined;
+
+export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
+  if (cached && source === process.env) return cached;
+  const parsed = envSchema.safeParse(source);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`);
+    throw new Error(`Invalid environment configuration:\n${lines.join("\n")}`);
+  }
+  if (parsed.data.APP_ENV === "production-poc" && parsed.data.DEV_OUTBOX_KEY && process.env.ALLOW_OUTBOX_IN_POC !== "true") {
+    // The outbox is for synthetic data only; refuse it by default in the PoC environment.
+    throw new Error("DEV_OUTBOX_KEY is set in production-poc; set ALLOW_OUTBOX_IN_POC=true only while data is synthetic");
+  }
+  if (source === process.env) cached = parsed.data;
+  return parsed.data;
+}
+
+export function resetEnvCache() {
+  cached = undefined;
+}

@@ -1,0 +1,32 @@
+{
+  "name": "msme-syndication-platform",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "turbo run dev --filter=@msme/web",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "pnpm --filter @msme/web test:e2e",
+    "db:generate": "pnpm --filter @msme/db generate",
+    "db:migrate": "pnpm --filter @msme/db migrate",
+    "db:check": "pnpm --filter @msme/db check",
+    "db:seed": "pnpm --filter @msme/auth seed",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.1",
+    "@types/node": "22.20.8",
+    "eslint": "9.39.5",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "turbo": "2.11.17",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "4.1.12"
+  }
+}

@@ -1,0 +1,177 @@
+import type { OrgType } from "@msme/db/schema";
+
+/** Permission catalogue (SPEC 5.4). stepUp = needs fresh MFA within 10 minutes (SPEC 5.2). */
+export const PERMISSIONS = {
+  // Admin console and identity
+  "admin.access": { description: "Open the admin console", stepUp: false },
+  "org.create": { description: "Create organisations", stepUp: false },
+  "org.update": { description: "Suspend or rename organisations", stepUp: false },
+  "user.view": { description: "View users and memberships", stepUp: false },
+  "user.invite": { description: "Invite users into an organisation", stepUp: false },
+  "user.deactivate": { description: "Deactivate or reactivate users", stepUp: true },
+  "user.force_signout": { description: "Sign a user out of every session", stepUp: false },
+  "user.mfa.reset": { description: "Reset a user's second factor", stepUp: true },
+  "user.role.assign": { description: "Propose a role assignment or removal", stepUp: true },
+  "user.role.approve": { description: "Approve a privileged role assignment (checker)", stepUp: true },
+  "role.matrix.view": { description: "View the role and permission matrix", stepUp: false },
+  "role.matrix.change": { description: "Propose a change to role permissions", stepUp: true },
+  "role.matrix.approve": { description: "Approve a change to role permissions (checker)", stepUp: true },
+  "config.view": { description: "View configuration", stepUp: false },
+  "config.change": { description: "Propose a configuration change", stepUp: true },
+  "config.approve": { description: "Approve a configuration change (checker)", stepUp: true },
+  "feature_flag.change": { description: "Turn feature flags on or off", stepUp: true },
+  "audit.read": { description: "Search the audit log", stepUp: false },
+  "audit.verify": { description: "Verify the audit hash chain", stepUp: false },
+  "audit.export": { description: "Export audit records", stepUp: true },
+  "security.view": { description: "View sessions, failed sign-ins and break-glass use", stepUp: false },
+  "security.ip_allowlist.change": { description: "Change the admin IP allowlist", stepUp: true },
+  "system.health.view": { description: "View jobs, queues and integration errors", stepUp: false },
+  "job.retry": { description: "Retry a failed job", stepUp: false },
+  "view_as.start": { description: "Start read-only view-as with a reason", stepUp: true },
+  "data.export": { description: "Export business data", stepUp: true },
+  // Business (later milestones; listed now so the matrix and SoD rules are complete)
+  "lead.manage": { description: "Create and work leads", stepUp: false },
+  "deal.create": { description: "Create deals", stepUp: false },
+  "deal.view": { description: "View deals", stepUp: false },
+  "borrower.view": { description: "View borrower records", stepUp: false },
+  "data.pull": { description: "Run data pulls with consent", stepUp: false },
+  "memo.prepare": { description: "Prepare credit memos", stepUp: false },
+  "memo.approve": { description: "Approve credit within delegated limit", stepUp: true },
+  "credit.vote": { description: "Vote in credit committee", stepUp: true },
+  "exception.clear": { description: "Clear control exceptions", stepUp: false },
+  "control.manage": { description: "Manage control register and tests", stepUp: false },
+  "matching.manage": { description: "Run matching, teasers and allocations", stepUp: false },
+  "deal_room.manage": { description: "Manage deal rooms", stepUp: false },
+  "monitoring.manage": { description: "Manage covenants and alerts", stepUp: false },
+  "report.prepare": { description: "Prepare lender reports", stepUp: false },
+  "report.release": { description: "Release lender reports", stepUp: true },
+  "invoice.manage": { description: "Create fee invoices and receipts", stepUp: false },
+  "bank_account.change": { description: "Add or change payee bank accounts", stepUp: true },
+  "payout.create": { description: "Create payouts (maker)", stepUp: false },
+  "payout.approve": { description: "Approve payouts (checker)", stepUp: true },
+  "recon.run": { description: "Run and review reconciliations", stepUp: false },
+  "org.users.manage": { description: "Invite and remove users in your own organisation", stepUp: false },
+  "deal_room.view": { description: "View deal rooms you have been granted", stepUp: false },
+  "commitment.make": { description: "Make lender commitments", stepUp: true },
+  "lender.profile.edit": { description: "Edit lender requirement profile", stepUp: false },
+  "document.upload": { description: "Upload documents", stepUp: false },
+  "document.sign": { description: "Sign documents", stepUp: true },
+  "consent.manage": { description: "Give and withdraw consents", stepUp: false },
+  "task.view": { description: "View own tasks", stepUp: false },
+  "lead.refer": { description: "Refer leads", stepUp: false },
+  "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
+} as const satisfies Record<string, { description: string; stepUp: boolean }>;
+
+export type Permission = keyof typeof PERMISSIONS;
+export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
+
+interface RoleDef {
+  orgType: OrgType;
+  name: string;
+  description: string;
+  privileged: boolean;
+  /** Read-only roles may only hold permissions listed in READ_ONLY_PERMISSIONS. */
+  readOnly?: boolean;
+  permissions: Permission[] | "*";
+}
+
+export const READ_ONLY_PERMISSIONS: Permission[] = [
+  "admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify",
+  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view",
+];
+
+/** Roles and their seeded permissions (SPEC 5.3). Changes after seeding go through maker and checker. */
+export const ROLES = {
+  super_admin: { orgType: "platform", name: "Super admin (break-glass)", description: "Emergency only; every use alerts risk and compliance", privileged: true, permissions: "*" },
+  platform_admin: {
+    orgType: "platform", name: "Platform admin", description: "Users, organisations, technical settings", privileged: true,
+    permissions: ["admin.access", "org.create", "org.update", "user.view", "user.invite", "user.deactivate", "user.force_signout", "user.mfa.reset",
+      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "audit.read",
+      "audit.verify", "security.view", "security.ip_allowlist.change", "system.health.view", "job.retry"],
+  },
+  relationship_manager: {
+    orgType: "platform", name: "Relationship manager", description: "Leads, borrower contacts, deal creation, tasks", privileged: false,
+    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite"],
+  },
+  credit_analyst: {
+    orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
+    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view"],
+  },
+  credit_officer: {
+    orgType: "platform", name: "Credit officer", description: "Recommend and approve within delegated limit", privileged: true,
+    permissions: ["deal.view", "borrower.view", "memo.approve", "exception.clear", "task.view"],
+  },
+  credit_committee_member: {
+    orgType: "platform", name: "Credit committee member", description: "Vote on committee deals", privileged: true,
+    permissions: ["deal.view", "borrower.view", "credit.vote", "task.view"],
+  },
+  credit_head: {
+    orgType: "platform", name: "Credit head", description: "Propose credit policy changes; approve within higher limit", privileged: true,
+    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "task.view"],
+  },
+  structuring_lead: {
+    orgType: "platform", name: "Structuring lead", description: "Matching, teasers, deal room, allocations, term sheets", privileged: false,
+    permissions: ["deal.view", "borrower.view", "matching.manage", "deal_room.manage", "task.view"],
+  },
+  portfolio_analyst: {
+    orgType: "platform", name: "Portfolio analyst", description: "Monitoring, covenants, alerts, lender reports", privileged: false,
+    permissions: ["deal.view", "borrower.view", "monitoring.manage", "report.prepare", "report.release", "task.view"],
+  },
+  finance_ops: {
+    orgType: "platform", name: "Finance operations", description: "Invoices, payouts as maker, reconciliations", privileged: true,
+    permissions: ["invoice.manage", "payout.create", "payout.approve", "bank_account.change", "recon.run", "task.view"],
+  },
+  risk_compliance: {
+    orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
+    permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
+      "control.manage", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
+  },
+  auditor: {
+    orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,
+    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view"],
+  },
+  support: {
+    orgType: "platform", name: "Support", description: "Borrower and lender help; read-only view-as with a reason", privileged: false, readOnly: false,
+    permissions: ["view_as.start", "user.view", "deal.view", "borrower.view", "task.view"],
+  },
+  lender_admin: {
+    orgType: "lender", name: "Lender admin", description: "Manages own lender organisation and profile", privileged: true,
+    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "task.view"],
+  },
+  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "task.view"] },
+  lender_viewer: { orgType: "lender", name: "Lender viewer", description: "Read-only deal room access", privileged: false, readOnly: true, permissions: ["deal_room.view", "task.view"] },
+  borrower_admin: {
+    orgType: "borrower", name: "Borrower admin", description: "Manages own company users, consents and documents", privileged: true,
+    permissions: ["org.users.manage", "document.upload", "document.sign", "consent.manage", "task.view"],
+  },
+  borrower_finance: { orgType: "borrower", name: "Borrower finance", description: "Uploads documents and answers tasks", privileged: false, permissions: ["document.upload", "task.view"] },
+  guarantor: { orgType: "borrower", name: "Guarantor", description: "Sees only consents and documents they must sign", privileged: false, permissions: ["document.sign", "consent.manage"] },
+  partner_user: { orgType: "partner", name: "Partner user", description: "Refers leads and sees their status", privileged: false, permissions: ["lead.refer", "task.view"] },
+  agency_user: { orgType: "agency", name: "Agency user", description: "Works assigned files and tasks", privileged: false, permissions: ["agency.task.work", "task.view"] },
+} as const satisfies Record<string, RoleDef>;
+
+export type RoleKey = keyof typeof ROLES;
+export const ALL_ROLES = Object.keys(ROLES) as RoleKey[];
+
+export function seededPermissionsFor(role: RoleKey): Permission[] {
+  const def = ROLES[role] as RoleDef;
+  return def.permissions === "*" ? ALL_PERMISSIONS : def.permissions;
+}
+
+/** Which permission a checker needs, per change request type (SPEC 9). */
+export const CHECKER_PERMISSION: Record<string, Permission> = {
+  "membership.assign": "user.role.approve",
+  "membership.revoke": "user.role.approve",
+  "invitation.privileged": "user.role.approve",
+  "role_matrix.change": "role.matrix.approve",
+  "config.change": "config.approve",
+};
+
+/** Second factor rules by organisation type (SPEC 5.2). */
+export const MFA_POLICY: Record<OrgType, { required: boolean | "admin_only"; idleMinutes: number; absoluteHours: number }> = {
+  platform: { required: true, idleMinutes: 15, absoluteHours: 10 },
+  lender: { required: true, idleMinutes: 30, absoluteHours: 12 },
+  borrower: { required: "admin_only", idleMinutes: 30, absoluteHours: 12 },
+  partner: { required: false, idleMinutes: 30, absoluteHours: 12 },
+  agency: { required: true, idleMinutes: 30, absoluteHours: 12 },
+};

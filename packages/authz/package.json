@@ -1,0 +1,9 @@
+{
+  "name": "@msme/authz",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p .", "lint": "eslint src test", "test": "vitest run --passWithNoTests" },
+  "dependencies": { "@msme/db": "workspace:*", "drizzle-orm": "0.45.4" }
+}

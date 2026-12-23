@@ -1,0 +1,33 @@
+{
+  "name": "@msme/auth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint src test",
+    "test": "vitest run --passWithNoTests",
+    "seed": "tsx scripts/seed.ts"
+  },
+  "dependencies": {
+    "@msme/db": "workspace:*",
+    "@msme/config": "workspace:*",
+    "@msme/audit": "workspace:*",
+    "@msme/adapters": "workspace:*",
+    "@msme/core": "workspace:*",
+    "better-auth": "1.7.31",
+    "@better-auth/passkey": "1.7.31",
+    "drizzle-orm": "0.45.4",
+    "uuidv7": "1.2.1",
+    "@msme/authz": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "4.23.16",
+    "pg": "8.23.1",
+    "@types/pg": "8.23.1"
+  }
+}
