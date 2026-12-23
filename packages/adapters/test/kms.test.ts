@@ -32,3 +32,13 @@ describe("log scrubbing", () => {
     expect(JSON.parse(scrub('{"phone":"+919800000001","msg":"ok"}'))).toEqual({ phone: "[redacted]", msg: "ok" });
   });
 });
+
+describe("local KMS key formats", () => {
+  it("accepts a long phrase as the master key", async () => {
+    const c = new FieldCrypto(new LocalKmsAdapter("a-long-random-phrase-of-at-least-32-chars"), "k".repeat(32));
+    expect(await c.decrypt(await c.encrypt("x"))).toBe("x");
+  });
+  it("rejects a short key", () => {
+    expect(() => new LocalKmsAdapter("short")).toThrow();
+  });
+});

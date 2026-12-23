@@ -122,6 +122,7 @@ test("maker and checker: a privileged role needs a second admin", async ({ brows
   await checker.goto("/admin/approvals");
   await checker.getByPlaceholder("Checker comment").first().fill("HR letter checked");
   await checker.getByRole("button", { name: "Approve" }).first().click();
-  await expect(checker.getByText("Approved and applied")).toBeVisible();
+  // The request leaves the waiting list once applied, so check the decided table.
+  await expect(checker.getByRole("cell", { name: "approved", exact: true })).toBeVisible();
   expect(secret2).toBeTruthy();
 });

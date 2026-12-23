@@ -17,6 +17,6 @@ describe("loadEnv", () => {
     expect(() => loadEnv(rest)).toThrow(/DATABASE_URL/);
   });
   it("rejects a short encryption key", () => {
-    expect(() => loadEnv({ ...base, FIELD_ENCRYPTION_KEY: "abc" })).toThrow(/32 bytes/);
+    expect(() => loadEnv({ ...base, FIELD_ENCRYPTION_KEY: "abc" })).toThrow(/at least 32 characters/);
   });
 });

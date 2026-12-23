@@ -17,12 +17,10 @@ export const envSchema = z.object({
   DB_APP_ROLE: z.string().default("app_rw"),
   BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
   BETTER_AUTH_URL: z.string().url().default("http://localhost:3000"),
-  /** 32-byte key, base64. Local stand-in for a cloud KMS key (KmsAdapter). */
-  FIELD_ENCRYPTION_KEY: z
-    .string()
-    .refine((v) => Buffer.from(v, "base64").length === 32, "FIELD_ENCRYPTION_KEY must be 32 bytes, base64"),
-  /** Separate key for keyed lookup hashes of sensitive fields. */
-  FIELD_HASH_KEY: z.string().min(32),
+  /** Local stand-in for a cloud KMS key (KmsAdapter): 32 bytes in base64, or any random phrase of 32+ characters. */
+  FIELD_ENCRYPTION_KEY: z.string().min(32, "FIELD_ENCRYPTION_KEY must be at least 32 characters"),
+  /** Key for lookup hashes of sensitive fields; derived from FIELD_ENCRYPTION_KEY when not set. */
+  FIELD_HASH_KEY: z.string().min(32).optional(),
   CRON_SECRET: z.string().min(16).optional(),
   /** Shows the synthetic mail and SMS outbox at /dev/outbox?key=... Never on with real data. */
   DEV_OUTBOX_KEY: z.string().min(16).optional(),

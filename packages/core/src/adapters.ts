@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { FieldCrypto, LocalKmsAdapter, OutboxEmailAdapter, OutboxMessagingAdapter, createLogger, type EmailAdapter, type MessagingAdapter } from "@msme/adapters";
 import { devOutbox, SYSTEM_CONTEXT, withTenant } from "@msme/db";
 
@@ -22,8 +23,8 @@ export const getSms = () => sms;
 export function getFieldCrypto(): FieldCrypto {
   if (!fieldCrypto) {
     const key = process.env.FIELD_ENCRYPTION_KEY;
-    const hashKey = process.env.FIELD_HASH_KEY;
-    if (!key || !hashKey) throw new Error("FIELD_ENCRYPTION_KEY and FIELD_HASH_KEY are required");
+    if (!key) throw new Error("FIELD_ENCRYPTION_KEY is required");
+    const hashKey = process.env.FIELD_HASH_KEY ?? createHmac("sha256", key).update("field-lookup-hash").digest("hex");
     fieldCrypto = new FieldCrypto(new LocalKmsAdapter(key), hashKey);
   }
   return fieldCrypto;

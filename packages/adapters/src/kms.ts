@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 
 /**
  * Key management behind an interface (SPEC 3, 7). The PoC uses a local key from
@@ -27,9 +27,12 @@ function gcmDecrypt(key: Buffer, payload: string) {
 export class LocalKmsAdapter implements KmsAdapter {
   readonly keyId = "local-v1";
   private master: Buffer;
-  constructor(masterKeyBase64: string) {
-    this.master = Buffer.from(masterKeyBase64, "base64");
-    if (this.master.length !== 32) throw new Error("Local KMS key must be 32 bytes");
+  /** Accepts 32 bytes in base64, or any phrase of 32+ characters (stretched with SHA-256). */
+  constructor(secret: string) {
+    const raw = /^[A-Za-z0-9+/]{43}=$/.test(secret) ? Buffer.from(secret, "base64") : null;
+    if (raw && raw.length === 32) this.master = raw;
+    else if (secret.length >= 32) this.master = createHash("sha256").update(`msme-local-kms:${secret}`).digest();
+    else throw new Error("Local KMS key must be 32 bytes in base64 or a phrase of 32+ characters");
   }
   async wrapKey(dataKey: Buffer) {
     return gcmEncrypt(this.master, dataKey);
