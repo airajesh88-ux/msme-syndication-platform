@@ -36,6 +36,9 @@ export async function enrolTotp(page: Page, password = PW) {
   const secret = (await page.getByTestId("totp-secret").textContent())!.trim();
   await page.getByLabel("Enter the 6-digit code from the app").fill(await freshTotp(secret));
   await page.getByRole("button", { name: "Confirm and finish" }).click();
+  // Wait for the app's own redirect so a following goto() does not race it.
+  await page.waitForURL((u) => !u.pathname.startsWith("/security/setup"), { timeout: 15_000 });
+  await page.waitForLoadState("networkidle");
   return secret;
 }
 
