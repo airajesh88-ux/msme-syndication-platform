@@ -9,11 +9,20 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const globalForDb = globalThis as unknown as { __msmePool?: pg.Pool; __msmeDb?: Db };
 
+/**
+ * Hosted Postgres URLs (Neon) say sslmode=require, which node-postgres already treats as
+ * verify-full and warns about on every cold start. Saying verify-full keeps the same, stricter
+ * behaviour without the warning filling the error logs.
+ */
+function normaliseSslMode(url: string) {
+  return url.replace(/([?&])sslmode=(prefer|require|verify-ca)(?=&|$)/, "$1sslmode=verify-full");
+}
+
 export function getPool(url = process.env.DATABASE_URL): pg.Pool {
   if (!url) throw new Error("DATABASE_URL is not set");
   if (!globalForDb.__msmePool) {
     globalForDb.__msmePool = new pg.Pool({
-      connectionString: url,
+      connectionString: normaliseSslMode(url),
       max: Number(process.env.DB_POOL_MAX ?? 5),
       idleTimeoutMillis: 10_000,
     });
