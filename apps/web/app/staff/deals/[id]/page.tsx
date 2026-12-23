@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { DomainError, getDeal, STATE_LABELS, taskTargets, type DealState } from "@msme/core";
+import { DomainError, getDeal, listDealMandates, STATE_LABELS, taskTargets, type DealState } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { addTaskAction, transitionAction } from "../actions";
+import { addTaskAction, sendMandateAction, transitionAction } from "../actions";
 import { stateTone } from "../state-tone";
 
 export default async function DealPage({ params }: { params: Promise<{ id: string }> }) {
@@ -20,7 +20,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   });
   const canOverride = hasPermissionInActiveOrg(s.principal, "workflow.override");
   const canAssign = hasPermissionInActiveOrg(s.principal, "task.assign");
-  const targets = canAssign ? await taskTargets(s.ctx, id) : [];
+  const [targets, mandates] = await Promise.all([canAssign ? taskTargets(s.ctx, id) : Promise.resolve([]), listDealMandates(s.ctx, id)]);
+  const canSendMandate = hasPermissionInActiveOrg(s.principal, "deal.create");
   const state = d.wf.state as DealState;
   const usable = d.moves.filter((m) => m.allowed);
   const refused = d.moves.filter((m) => !m.allowed);
@@ -74,6 +75,29 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
             </ul>
           )}
         </Card>
+
+        {(d.wf.state === "qualified" || mandates.length > 0) && (
+          <Card title="Mandate letter">
+            {mandates.length === 0 && <p className="text-sm text-slate-600">No letter sent yet. The deal cannot move to Mandated until the borrower signs one.</p>}
+            <ul className="space-y-2 text-sm">
+              {mandates.map((m) => (
+                <li key={m.id}>
+                  Version {m.docVersion} · fee {fmtPaise(m.feePaise)} plus GST ·{" "}
+                  {m.status === "signed" ? <Badge tone="green">signed by {m.signedName} on {fmtDate(m.signedAt)}</Badge> : m.status === "sent" ? <Badge tone="amber">waiting for the borrower</Badge> : <Badge>replaced</Badge>}
+                  <details className="mt-1"><summary className="cursor-pointer text-xs text-blue-700">Show the letter</summary><pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-2 text-xs">{m.body}</pre></details>
+                </li>
+              ))}
+            </ul>
+            {d.wf.state === "qualified" && canSendMandate && !mandates.some((m) => m.status === "signed") && (
+              <div className="mt-3">
+                <ActionForm action={sendMandateAction} submit={mandates.some((m) => m.status === "sent") ? "Send a new version" : "Send mandate letter"} submitClassName={btnSecondaryCls}>
+                  <input type="hidden" name="dealId" value={d.deal.id} />
+                  <p className="text-xs text-slate-500">The letter is generated from this deal and the approved fee schedule, and the borrower's admin gets a task to sign it.</p>
+                </ActionForm>
+              </div>
+            )}
+          </Card>
+        )}
 
         <Card title="Tasks">
           <table>

@@ -2,3 +2,4 @@ export * from "./auth";
 export * from "./platform";
 export * from "./columns";
 export * from "./workflow";
+export * from "./crm";

@@ -20,3 +20,7 @@ export * from "./controls/register";
 export * from "./controls/exceptions";
 export * from "./controls/kri";
 export * from "./controls/service";
+export * from "./crm/documents";
+export * from "./crm/partners";
+export * from "./crm/leads";
+export * from "./crm/mandates";

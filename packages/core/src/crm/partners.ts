@@ -1,0 +1,141 @@
+import { randomInt } from "node:crypto";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { writeAudit } from "@msme/audit";
+import { leads, organizations, referralAgreements, referralPartners, type Tx } from "@msme/db";
+import { CONFIG_ITEMS } from "../config/schemas";
+import { getEffectiveConfigTx } from "../config/service";
+import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { notifyOrg } from "./notify";
+import { referralAgreementText, sha256 } from "./documents";
+
+export async function mandateTerms(tx: Tx) {
+  const v = await getEffectiveConfigTx(tx, "crm.mandate_terms");
+  return (v?.value ?? CONFIG_ITEMS.find((c) => c.key === "crm.mandate_terms")!.initial) as { exclusivity_days: number; validity_days: number; default_referral_fee_bps: number };
+}
+
+const onboardSchema = z.object({
+  orgId: z.string().uuid().optional(),
+  newOrgName: z.string().trim().min(3).max(120).optional(),
+  feeBps: z.coerce.number().int().min(0).max(500).optional(),
+});
+
+async function newCode(tx: Tx) {
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let i = 0; i < 10; i++) {
+    const code = `RP-${Array.from({ length: 5 }, () => A[randomInt(A.length)]).join("")}`;
+    const [hit] = await tx.select({ id: referralPartners.id }).from(referralPartners).where(eq(referralPartners.code, code));
+    if (!hit) return code;
+  }
+  throw new Error("Could not make a partner code");
+}
+
+/** Onboards a referral partner: partner code, fee and a referral agreement for the partner to accept. */
+export async function onboardPartner(ctx: RequestContext, raw: z.input<typeof onboardSchema>) {
+  const input = onboardSchema.parse(raw);
+  if (!input.orgId && !input.newOrgName) throw new DomainError("INVALID", "Choose a partner organisation or name a new one");
+  return act(ctx, "partner.manage", {}, async (tx) => {
+    let org: typeof organizations.$inferSelect | undefined;
+    if (input.orgId) {
+      [org] = await tx.select().from(organizations).where(eq(organizations.id, input.orgId));
+      if (!org || org.type !== "partner") throw new DomainError("BAD_ORG", "Choose a partner organisation");
+    } else {
+      const [dupe] = await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.name, input.newOrgName!));
+      if (dupe) throw new DomainError("DUPLICATE", "An organisation with that name already exists");
+      [org] = await tx.insert(organizations).values({ type: "partner", name: input.newOrgName!, isSynthetic: true, createdBy: ctx.principal.userId }).returning();
+      await writeAudit(tx, actorOf(ctx), { action: "org.created", entityType: "organization", entityId: org!.id, after: { name: org!.name, type: "partner" } });
+    }
+    const [existing] = await tx.select().from(referralPartners).where(eq(referralPartners.orgId, org!.id));
+    if (existing) throw new DomainError("DUPLICATE", "This organisation is already a referral partner");
+    const feeBps = input.feeBps ?? (await mandateTerms(tx)).default_referral_fee_bps;
+    const code = await newCode(tx);
+    const [partner] = await tx.insert(referralPartners).values({ orgId: org!.id, code, feeBps, createdBy: ctx.principal.userId }).returning();
+    const body = referralAgreementText({ partnerName: org!.name, code, feeBps, issuedAt: new Date(), version: 1 });
+    await tx.insert(referralAgreements).values({ partnerId: partner!.id, orgId: org!.id, docVersion: 1, feeBps, body, sha256: sha256(body), createdBy: ctx.principal.userId });
+    await writeAudit(tx, actorOf(ctx), { action: "partner.onboarded", entityType: "referral_partner", entityId: partner!.id, after: { orgId: org!.id, code, feeBps } });
+    await notifyOrg(tx, org!.id, "Your referral agreement is ready", "Your referral agreement with the arranger is ready to review and accept in the partner portal.");
+    return partner!;
+  });
+}
+
+export async function listPartners(ctx: RequestContext) {
+  return read(ctx, "partner.manage", async (tx) => {
+    const rows = await tx
+      .select({
+        partner: referralPartners,
+        orgName: organizations.name,
+        leadCount: sql<number>`(select count(*)::int from leads l where l.partner_id = ${referralPartners.id})`,
+        converted: sql<number>`(select count(*)::int from leads l where l.partner_id = ${referralPartners.id} and l.status = 'converted')`,
+      })
+      .from(referralPartners)
+      .innerJoin(organizations, eq(organizations.id, referralPartners.orgId))
+      .orderBy(asc(organizations.name));
+    const partnerOrgsWithout = await tx
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations)
+      .where(and(eq(organizations.type, "partner"), eq(organizations.status, "active"), sql`not exists (select 1 from referral_partners p where p.org_id = ${organizations.id})`));
+    return { rows, partnerOrgsWithout };
+  });
+}
+
+export async function setPartnerStatus(ctx: RequestContext, partnerId: string, status: "active" | "suspended", reason: string) {
+  if (reason.trim().length < 5) throw new DomainError("REASON_REQUIRED", "Write a reason of at least 5 characters");
+  return act(ctx, "partner.manage", {}, async (tx) => {
+    const [p] = await tx.select().from(referralPartners).where(eq(referralPartners.id, partnerId)).for("update");
+    if (!p) throw new DomainError("NOT_FOUND", "Partner not found");
+    if (status === "active") {
+      const [accepted] = await tx.select({ id: referralAgreements.id }).from(referralAgreements).where(and(eq(referralAgreements.partnerId, p.id), eq(referralAgreements.status, "accepted")));
+      if (!accepted) throw new DomainError("NO_AGREEMENT", "The partner has not accepted its agreement yet");
+    }
+    await tx.update(referralPartners).set({ status, updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(referralPartners.id, p.id));
+    await writeAudit(tx, actorOf(ctx), { action: "partner.status_changed", entityType: "referral_partner", entityId: p.id, before: { status: p.status }, after: { status, reason } });
+    return { ok: true };
+  });
+}
+
+/** The partner portal's view: its code, agreement and own leads only (RLS). */
+export async function partnerPortal(ctx: RequestContext) {
+  return read(ctx, "lead.refer", async (tx) => {
+    const [partner] = await tx.select().from(referralPartners).where(eq(referralPartners.orgId, ctx.principal.activeOrgId));
+    if (!partner) return { partner: null, agreement: null, leads: [] };
+    const [agreement] = await tx.select().from(referralAgreements).where(eq(referralAgreements.partnerId, partner.id)).orderBy(desc(referralAgreements.docVersion)).limit(1);
+    const own = await tx
+      .select({ id: leads.id, code: leads.code, companyName: leads.companyName, status: leads.status, requestedAmountPaise: leads.requestedAmountPaise, createdAt: leads.createdAt, sector: leads.sector })
+      .from(leads)
+      .orderBy(desc(leads.createdAt));
+    return { partner, agreement: agreement ?? null, leads: own };
+  });
+}
+
+export const PARTNER_STATUS_LABELS: Record<string, string> = {
+  new: "Received",
+  contacted: "In discussion",
+  qualified: "Meets our criteria",
+  converted: "Became a deal",
+  rejected: "Not taken forward",
+};
+
+const acceptSchema = z.object({
+  agreementId: z.string().uuid(),
+  fullName: z.string().trim().min(3, "Type your full name").max(120),
+  confirm: z.literal(true, { message: "Tick the box to confirm you accept the agreement" }),
+});
+
+/** The partner accepts its own agreement (mock e-sign: name, time, address and document hash recorded). */
+export async function acceptPartnerAgreement(ctx: RequestContext, raw: z.input<typeof acceptSchema>) {
+  const input = acceptSchema.parse(raw);
+  return act(ctx, "partner.agreement.sign", { orgId: ctx.principal.activeOrgId }, async (tx) => {
+    const [a] = await tx.select().from(referralAgreements).where(eq(referralAgreements.id, input.agreementId)).for("update");
+    if (!a || a.orgId !== ctx.principal.activeOrgId) throw new DomainError("NOT_FOUND", "Agreement not found");
+    if (a.status !== "sent") throw new DomainError("CLOSED", a.status === "accepted" ? "This agreement is already accepted" : "This agreement has been replaced");
+    if (sha256(a.body) !== a.sha256) throw new DomainError("TAMPERED", "The agreement text does not match its fingerprint; it cannot be accepted");
+    const now = new Date();
+    await tx
+      .update(referralAgreements)
+      .set({ status: "accepted", acceptedAt: now, acceptedBy: ctx.principal.userId, acceptedName: input.fullName, acceptedIp: ctx.meta.ip ?? null, updatedAt: now, updatedBy: ctx.principal.userId })
+      .where(eq(referralAgreements.id, a.id));
+    await tx.update(referralPartners).set({ status: "active", updatedAt: now, updatedBy: ctx.principal.userId }).where(and(eq(referralPartners.id, a.partnerId), eq(referralPartners.status, "pending_agreement")));
+    await writeAudit(tx, actorOf(ctx), { action: "partner.agreement_accepted", entityType: "referral_agreement", entityId: a.id, after: { sha256: a.sha256, name: input.fullName, method: "mock_esign" } });
+    return { ok: true };
+  });
+}

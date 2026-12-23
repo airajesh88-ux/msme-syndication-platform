@@ -47,6 +47,24 @@ export const CONFIG_SCHEMAS = {
     z.string(),
     z.object({ amber: z.number().int().min(0), red: z.number().int().min(0) }).strict().refine((t) => t.red >= t.amber, "red must be at least amber"),
   ),
+  qualification_checklist: z
+    .object({
+      min_amount_paise: paise,
+      max_amount_paise: paise,
+      sectors: z.array(z.string().min(2)).min(1),
+      items: z
+        .array(z.object({ key: z.string().regex(/^[a-z0-9_]+$/), question: z.string().min(5).max(300), required: z.boolean() }).strict())
+        .min(1)
+        .max(30),
+    })
+    .strict(),
+  mandate_terms: z
+    .object({
+      exclusivity_days: z.number().int().min(0).max(365),
+      validity_days: z.number().int().min(30).max(730),
+      default_referral_fee_bps: z.number().int().min(0).max(500),
+    })
+    .strict(),
   session_policy: z
     .object({
       staff_idle_minutes: z.number().int().min(5).max(60),
@@ -82,7 +100,7 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     initial: {
       lead: [{ key: "qualify_lead", title: "Qualify the lead against credit policy", role: "relationship_manager", party: "platform", required: true, slaHours: 48 }],
       qualified: [
-        { key: "agree_mandate", title: "Agree mandate terms with the borrower", role: "relationship_manager", party: "platform", required: true },
+        { key: "agree_mandate", title: "Agree mandate terms and send the mandate letter", role: "relationship_manager", party: "platform", required: true },
         { key: "share_company_profile", title: "Share your company profile and funding need", role: "borrower_admin", party: "borrower", required: true, slaHours: 72 },
       ],
       mandated: [{ key: "send_onboarding_pack", title: "Send the onboarding pack to the borrower", role: "relationship_manager", party: "platform", required: true, slaHours: 24 }],
@@ -146,6 +164,34 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
       failed_jobs_7_days: { amber: 1, red: 3 },
       reconciliation_breaks: { amber: 1, red: 3 },
     },
+  },
+  {
+    key: "credit.qualification_checklist",
+    description: "Lead qualification checklist from credit policy: amount range, eligible sectors and the questions a lead must pass",
+    category: "Credit policy",
+    schemaName: "qualification_checklist",
+    initial: {
+      min_amount_paise: "1000000000",
+      max_amount_paise: "50000000000",
+      sectors: ["Auto components", "Castings and forgings", "Engineering", "Food processing", "Chemicals", "Pharmaceuticals", "Plastics and packaging", "Textiles", "Electronics", "Other manufacturing"],
+      items: [
+        { key: "manufacturing", question: "The business is a manufacturer (not trading or services)", required: true },
+        { key: "vintage", question: "At least three years of operations", required: true },
+        { key: "turnover", question: "Annual turnover between ₹5 crore and ₹250 crore", required: true },
+        { key: "gst_filing", question: "GST registered, with returns filed for the last 12 months", required: true },
+        { key: "no_default", question: "No wilful default, NPA or settlement in the last three years", required: true },
+        { key: "profitable", question: "Positive operating profit (EBITDA) in each of the last two years", required: true },
+        { key: "audited", question: "Audited financial statements available for the last three years", required: true },
+        { key: "collateral", question: "Collateral or guarantees are available", required: false },
+      ],
+    },
+  },
+  {
+    key: "crm.mandate_terms",
+    description: "Mandate letter exclusivity and validity, and the default referral fee for new partners",
+    category: "Fees",
+    schemaName: "mandate_terms",
+    initial: { exclusivity_days: 90, validity_days: 180, default_referral_fee_bps: 25 },
   },
   {
     key: "fees.schedule",

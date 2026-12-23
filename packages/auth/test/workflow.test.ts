@@ -18,6 +18,8 @@ import {
   recordControlTest,
   releaseTask,
   runJob,
+  sendMandateLetter,
+  signMandateLetter,
   taskInbox,
   transitionDeal,
 } from "@msme/core";
@@ -71,13 +73,20 @@ async function stateOf(dealId: string) {
 
 async function finishRequired(dealId: string) {
   const state = await stateOf(dealId);
+  let done = 0;
+  if (state === "qualified") {
+    // A deal is mandated only with a signed mandate letter.
+    const letter = await sendMandateLetter(await ctx(E.rm), dealId);
+    await signMandateLetter(await ctx(E.borrowerAdmin), { letterId: letter.id, fullName: "Bala Borrower", confirm: true });
+    done += 2;
+  }
   const open = await getDb().select().from(tasks).where(and(eq(tasks.dealId, dealId), eq(tasks.workflowState, state), eq(tasks.status, "open"), eq(tasks.required, true)));
   for (const t of open) {
     const who = WORKER[t.assigneeRole];
     if (!who) throw new Error(`no worker for ${t.assigneeRole}`);
     await completeTask(await ctx(who), { taskId: t.id, note: "Done in test" });
   }
-  return open.length;
+  return open.length + done;
 }
 
 async function newDeal(name = "Test deal (synthetic)", amountRupees = 25_000_000) {

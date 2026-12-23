@@ -2,7 +2,7 @@ import { aliasedTable, and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { evaluate, AuthzError, type ResourceFacts } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
-import { authUser, deals, organizations, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
+import { authUser, deals, mandateLetters, organizations, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
 import { act, actorOf, DomainError, logDenial, read, type RequestContext } from "../context";
 import { platformOrgId, workflowConfig } from "./config";
 import { findTransition, isDealState, STATE_LABELS, TERMINAL_STATES, transitionsFrom, type DealState, type TransitionDef } from "./definition";
@@ -17,7 +17,7 @@ const createSchema = z.object({
 });
 
 /** Creates tasks and SLA timers for a stage from configuration (SPEC 6.1). */
-async function createStageTasks(tx: Tx, deal: { id: string; code: string; borrowerOrgId: string }, state: DealState, actorId: string | null) {
+export async function createStageTasks(tx: Tx, deal: { id: string; code: string; borrowerOrgId: string }, state: DealState, actorId: string | null) {
   if (TERMINAL_STATES.includes(state)) return [];
   const cfg = await workflowConfig(tx);
   const templates = cfg.templates[state] ?? [];
@@ -61,37 +61,42 @@ async function cancelStageTasks(tx: Tx, dealId: string, state: string, actorId: 
   return cancelled.length;
 }
 
+/** Creates a deal at the lead stage inside the caller's transaction (used by createDeal and lead conversion). */
+export async function createDealTx(tx: Tx, ctx: RequestContext, input: z.output<typeof createSchema>, extra: { leadCode?: string } = {}) {
+  const [borrower] = await tx.select().from(organizations).where(eq(organizations.id, input.borrowerOrgId));
+  if (!borrower || borrower.type !== "borrower") throw new DomainError("BAD_BORROWER", "Choose a borrower organisation");
+  if (borrower.status !== "active") throw new DomainError("BAD_BORROWER", "This borrower organisation is suspended");
+  const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(deals);
+  const code = `DL-${String(n + 1001).padStart(4, "0")}`;
+  const [deal] = await tx
+    .insert(deals)
+    .values({
+      code,
+      name: input.name,
+      borrowerOrgId: borrower.id,
+      ownerUserId: ctx.principal.userId,
+      amountPaise: BigInt(input.amountRupees) * 100n,
+      loanType: input.loanType,
+      createdBy: ctx.principal.userId,
+    })
+    .returning();
+  const [wf] = await tx.insert(workflowInstances).values({ entityId: deal!.id, orgId: borrower.id, state: "lead", createdBy: ctx.principal.userId }).returning();
+  await tx.insert(workflowTransitions).values({ instanceId: wf!.id, fromState: null, toState: "lead", actorUserId: ctx.principal.userId, reason: extra.leadCode ? `Converted from lead ${extra.leadCode}` : "Deal created" });
+  await writeAudit(tx, actorOf(ctx), {
+    action: "deal.created",
+    entityType: "deal",
+    entityId: deal!.id,
+    after: { code, name: deal!.name, borrowerOrgId: borrower.id, amountPaise: deal!.amountPaise, loanType: deal!.loanType, state: "lead", leadCode: extra.leadCode ?? null },
+  });
+  await createStageTasks(tx, deal!, "lead", ctx.principal.userId);
+  return deal!;
+}
+
+export const dealInputSchema = createSchema;
+
 export async function createDeal(ctx: RequestContext, raw: z.input<typeof createSchema>) {
   const input = createSchema.parse(raw);
-  return act(ctx, "deal.create", {}, async (tx) => {
-    const [borrower] = await tx.select().from(organizations).where(eq(organizations.id, input.borrowerOrgId));
-    if (!borrower || borrower.type !== "borrower") throw new DomainError("BAD_BORROWER", "Choose a borrower organisation");
-    if (borrower.status !== "active") throw new DomainError("BAD_BORROWER", "This borrower organisation is suspended");
-    const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(deals);
-    const code = `DL-${String(n + 1001).padStart(4, "0")}`;
-    const [deal] = await tx
-      .insert(deals)
-      .values({
-        code,
-        name: input.name,
-        borrowerOrgId: borrower.id,
-        ownerUserId: ctx.principal.userId,
-        amountPaise: BigInt(input.amountRupees) * 100n,
-        loanType: input.loanType,
-        createdBy: ctx.principal.userId,
-      })
-      .returning();
-    const [wf] = await tx.insert(workflowInstances).values({ entityId: deal!.id, orgId: borrower.id, state: "lead", createdBy: ctx.principal.userId }).returning();
-    await tx.insert(workflowTransitions).values({ instanceId: wf!.id, fromState: null, toState: "lead", actorUserId: ctx.principal.userId, reason: "Deal created" });
-    await writeAudit(tx, actorOf(ctx), {
-      action: "deal.created",
-      entityType: "deal",
-      entityId: deal!.id,
-      after: { code, name: deal!.name, borrowerOrgId: borrower.id, amountPaise: deal!.amountPaise, loanType: deal!.loanType, state: "lead" },
-    });
-    await createStageTasks(tx, deal!, "lead", ctx.principal.userId);
-    return deal!;
-  });
+  return act(ctx, "deal.create", {}, (tx) => createDealTx(tx, ctx, input));
 }
 
 const owner = aliasedTable(authUser, "owner");
@@ -224,6 +229,15 @@ export async function transitionDeal(ctx: RequestContext, raw: z.input<typeof tr
     async (tx) => {
       const { deal, wf } = await loadDealTx(tx, input.dealId, true);
       if (wf.state !== current.wf.state) throw new DomainError("STALE", "The deal moved while you were looking at it. Reload the page and try again.");
+      if (def.to === "mandated") {
+        const [signed] = await tx
+          .select({ id: mandateLetters.id })
+          .from(mandateLetters)
+          .where(and(eq(mandateLetters.dealId, deal.id), eq(mandateLetters.status, "signed")))
+          .limit(1);
+        // A legal document: no override.
+        if (!signed) throw new DomainError("MANDATE_NOT_SIGNED", "The borrower has not signed a mandate letter yet");
+      }
       let override: string | null = null;
       let failures: { id: string; title: string }[] = [];
       if (def.guarded) {

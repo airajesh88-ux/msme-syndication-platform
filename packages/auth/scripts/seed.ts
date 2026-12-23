@@ -7,7 +7,7 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 import { ALL_PERMISSIONS, ALL_ROLES, PERMISSIONS, ROLES, seededPermissionsFor, type RoleKey } from "@msme/authz";
-import { completeTask, CONFIG_ITEMS, CONTROL_REGISTER, createDeal, loadPrincipal, transitionDeal, type RequestContext } from "@msme/core";
+import { completeTask, sendMandateLetter, signMandateLetter, CONFIG_ITEMS, CONTROL_REGISTER, createDeal, createLead, loadPrincipal, referralAgreementText, sha256, transitionDeal, type RequestContext } from "@msme/core";
 import {
   authAccount,
   authUser,
@@ -21,6 +21,9 @@ import {
   rolePermissions,
   controls,
   deals,
+  leads,
+  referralAgreements,
+  referralPartners,
   tasks,
   workflowInstances,
   roles,
@@ -170,6 +173,11 @@ export async function seedSampleDeals() {
     created++;
     for (const to of STAGE_PATH.slice(1, STAGE_PATH.indexOf(d.stage) + 1)) {
       const [wf] = await db.select().from(workflowInstances).where(eq(workflowInstances.entityId, deal.id));
+      if (wf!.state === "qualified") {
+        const letter = await sendMandateLetter(rm, deal.id);
+        const signer = d.borrower.startsWith("Shakti") ? "owner@textiles.example.test" : "owner@castings.example.test";
+        await signMandateLetter(await ctxOf(signer), { letterId: letter.id, fullName: "Sample signatory", confirm: true });
+      }
       const open = await db.select().from(tasks).where(and(eq(tasks.dealId, deal.id), eq(tasks.workflowState, wf!.state), eq(tasks.status, "open"), eq(tasks.required, true)));
       for (const t of open) {
         // The textiles borrower's own admin completes its tasks.
@@ -180,6 +188,36 @@ export async function seedSampleDeals() {
     }
   }
   return { deals: created };
+}
+
+/** The demo referral partner gets a code and an agreement to accept; two sample leads for the RM. Created once. */
+export async function seedCrm() {
+  const db = getDb();
+  let partners = 0;
+  const [partnerOrg] = await db.select().from(organizations).where(eq(organizations.name, "Demo CA Associates (synthetic)"));
+  if (partnerOrg) {
+    const [existing] = await db.select({ id: referralPartners.id }).from(referralPartners).where(eq(referralPartners.orgId, partnerOrg.id));
+    if (!existing) {
+      const code = "RP-DEMO1";
+      const [p] = await db.insert(referralPartners).values({ orgId: partnerOrg.id, code, feeBps: 25 }).returning();
+      const body = referralAgreementText({ partnerName: partnerOrg.name, code, feeBps: 25, issuedAt: new Date(), version: 1 });
+      await db.insert(referralAgreements).values({ partnerId: p!.id, orgId: partnerOrg.id, docVersion: 1, feeBps: 25, body, sha256: sha256(body) });
+      partners = 1;
+    }
+  }
+  const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(leads);
+  let leadCount = 0;
+  if (n === 0) {
+    const [u] = await db.select({ id: authUser.id }).from(authUser).where(eq(authUser.email, "rm@arranger.example.test"));
+    const p = u ? await loadPrincipal({ userId: u.id, mfaVerifiedAt: new Date() }) : null;
+    if (p) {
+      const rm: RequestContext = { principal: p, meta: { requestId: "seed" } };
+      await createLead(rm, { companyName: "Sunrise Auto Components (synthetic)", contactName: "Meera Iyer", contactEmail: "meera@sunrise-auto.example.test", contactPhone: "9000000001", city: "Pune", sector: "Auto components", turnoverBand: "₹25–100 crore", requestedAmountRupees: 60_000_000, purpose: "New CNC machining line" });
+      await createLead(rm, { companyName: "Ganga Food Processors (synthetic)", contactName: "Arjun Rao", contactEmail: "arjun@ganga-foods.example.test", city: "Indore", sector: "Food processing", turnoverBand: "₹5–25 crore", requestedAmountRupees: 20_000_000, purpose: "Cold storage expansion" });
+      leadCount = 2;
+    }
+  }
+  return { partners, leads: leadCount };
 }
 
 async function main() {
@@ -201,7 +239,8 @@ async function main() {
   }
   const r = await seedSynthetic(password);
   const sample = await seedSampleDeals();
-  console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r, ...sample }));
+  const crm = await seedCrm();
+  console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r, ...sample, ...crm }));
 }
 
 if (process.argv[1]?.endsWith("seed.ts")) {

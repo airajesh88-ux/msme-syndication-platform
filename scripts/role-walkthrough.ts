@@ -60,6 +60,7 @@ const PAGES = [
   "/admin", "/admin/users", "/admin/users/:id", "/admin/orgs", "/admin/invitations", "/admin/approvals",
   "/admin/roles", "/admin/config", "/admin/flags", "/admin/audit", "/admin/security", "/admin/health",
   "/admin/controls", "/admin/exceptions", "/admin/kris", "/staff/deals", "/staff/deals/:deal", "/tasks",
+  "/staff/leads", "/staff/leads/:lead", "/staff/partners", "/borrower/mandates",
 ];
 
 function verdict(r: { status: number; location: string | null; text: string }) {
@@ -80,6 +81,7 @@ async function main() {
     )
   ).rows as { id: string; email: string; role_key: string }[];
   const anyUserId = users[0]!.id;
+  const anyLeadId = ((await db.query(`select id from leads order by created_at limit 1`)).rows[0] as { id: string } | undefined)?.id ?? "00000000-0000-0000-0000-000000000000";
   const anyDealId = ((await db.query(`select id from deals order by created_at limit 1`)).rows[0] as { id: string } | undefined)?.id ?? "00000000-0000-0000-0000-000000000000";
   let i = 0;
   const rows: string[] = [];
@@ -109,7 +111,7 @@ async function main() {
     }
     const out: string[] = [];
     for (const p of PAGES) {
-      const path = p.replace(":id", anyUserId).replace(":deal", anyDealId);
+      const path = p.replace(":id", anyUserId).replace(":deal", anyDealId).replace(":lead", anyLeadId);
       const r = await c.req(path);
       const v = verdict(r);
       out.push(`${p}=${v}(${r.ms}ms)`);

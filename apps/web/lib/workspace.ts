@@ -3,7 +3,13 @@ import { hasPermissionInActiveOrg, type Principal } from "@msme/authz";
 /** Workspace screens outside the admin console, shown in the header and on each portal's home page. */
 export function workspaceLinks(p: Principal) {
   const out: { key: string; href: string; label: string }[] = [];
-  if (p.activeOrgType === "platform" && hasPermissionInActiveOrg(p, "deal.view")) out.push({ key: "deals", href: "/staff/deals", label: "Deals" });
-  if (hasPermissionInActiveOrg(p, "task.view")) out.push({ key: "tasks", href: "/tasks", label: "Tasks" });
+  const has = (perm: Parameters<typeof hasPermissionInActiveOrg>[1]) => hasPermissionInActiveOrg(p, perm);
+  if (p.activeOrgType === "platform") {
+    if (has("lead.manage")) out.push({ key: "leads", href: "/staff/leads", label: "Leads" });
+    if (has("deal.view")) out.push({ key: "deals", href: "/staff/deals", label: "Deals" });
+    if (has("partner.manage")) out.push({ key: "partners", href: "/staff/partners", label: "Partners" });
+  }
+  if (p.activeOrgType === "borrower" && has("document.sign")) out.push({ key: "mandates", href: "/borrower/mandates", label: "Mandate letters" });
+  if (has("task.view")) out.push({ key: "tasks", href: "/tasks", label: "Tasks" });
   return out;
 }

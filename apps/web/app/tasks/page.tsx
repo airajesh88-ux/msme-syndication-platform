@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { runIfStale, STATE_LABELS, taskInbox, type DealState } from "@msme/core";
+import { ACTION_COMPLETED_TASKS, runIfStale, STATE_LABELS, taskInbox, type DealState } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Badge, btnSecondaryCls, Card, fmtDate, inputCls } from "@/components/ui";
@@ -26,12 +27,15 @@ function TaskRow({ r, me, canWork }: { r: Row; me: string; canWork: boolean }) {
         Due {fmtDate(timer?.dueAt ?? task.dueAt)} · {mine ? "assigned to you" : r.assigneeName ? `with ${r.assigneeName}` : `for any ${task.assigneeRole.replace(/_/g, " ")}`}
       </p>
       {task.description && <p className="mt-1 text-sm text-slate-700">{task.description}</p>}
+      {task.href && task.href.startsWith("/") && <p className="mt-1 text-sm"><Link className="text-blue-700 underline" href={task.href}>Open it here</Link></p>}
       {canWork && (
         <div className="mt-2 flex flex-wrap items-start gap-3">
-          <ActionForm action={completeAction} submit="Mark done" className="flex flex-wrap items-start gap-2">
-            <input type="hidden" name="taskId" value={task.id} />
-            <input name="note" required minLength={3} placeholder="What was done" aria-label="What was done" className={`${inputCls} w-72`} />
-          </ActionForm>
+          {!(task.templateKey && ACTION_COMPLETED_TASKS.includes(task.templateKey)) && (
+            <ActionForm action={completeAction} submit="Mark done" className="flex flex-wrap items-start gap-2">
+              <input type="hidden" name="taskId" value={task.id} />
+              <input name="note" required minLength={3} placeholder="What was done" aria-label="What was done" className={`${inputCls} w-72`} />
+            </ActionForm>
+          )}
           {!task.assigneeUserId && (
             <ActionForm action={claimAction} submit="Take it" submitClassName={btnSecondaryCls}><input type="hidden" name="taskId" value={task.id} /></ActionForm>
           )}

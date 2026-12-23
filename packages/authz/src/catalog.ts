@@ -62,6 +62,8 @@ export const PERMISSIONS = {
   "consent.manage": { description: "Give and withdraw consents", stepUp: false },
   "task.view": { description: "View own tasks", stepUp: false },
   "lead.refer": { description: "Refer leads", stepUp: false },
+  "partner.manage": { description: "Onboard referral partners and set their fee", stepUp: false },
+  "partner.agreement.sign": { description: "Accept your organisation's referral agreement", stepUp: false },
   "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
 
@@ -89,12 +91,12 @@ export const ROLES = {
   platform_admin: {
     orgType: "platform", name: "Platform admin", description: "Users, organisations, technical settings", privileged: true,
     permissions: ["admin.access", "org.create", "org.update", "user.view", "user.invite", "user.deactivate", "user.force_signout", "user.mfa.reset",
-      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "control.view", "audit.read",
+      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "control.view", "partner.manage", "audit.read",
       "audit.verify", "security.view", "security.ip_allowlist.change", "system.health.view", "job.retry"],
   },
   relationship_manager: {
     orgType: "platform", name: "Relationship manager", description: "Leads, borrower contacts, deal creation, tasks", privileged: false,
-    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign"],
+    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage"],
   },
   credit_analyst: {
     orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
@@ -149,7 +151,7 @@ export const ROLES = {
   },
   borrower_finance: { orgType: "borrower", name: "Borrower finance", description: "Uploads documents and answers tasks", privileged: false, permissions: ["document.upload", "task.view"] },
   guarantor: { orgType: "borrower", name: "Guarantor", description: "Sees only consents and documents they must sign", privileged: false, permissions: ["document.sign", "consent.manage"] },
-  partner_user: { orgType: "partner", name: "Partner user", description: "Refers leads and sees their status", privileged: false, permissions: ["lead.refer", "task.view"] },
+  partner_user: { orgType: "partner", name: "Partner user", description: "Refers leads and sees their status", privileged: false, permissions: ["lead.refer", "partner.agreement.sign", "task.view"] },
   agency_user: { orgType: "agency", name: "Agency user", description: "Works assigned files and tasks", privileged: false, permissions: ["agency.task.work", "task.view"] },
 } as const satisfies Record<string, RoleDef>;
 

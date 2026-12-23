@@ -18,6 +18,8 @@ SPEC section 14 lists six decisions needed before a real launch. None blocks M0 
 - **"The owner's manager" is a role, not a person** (SPEC 6.1). There is no reporting line in the data yet, so a missed deadline escalates to the role set in `workflow.sla_escalation` (for example an RM's task goes to the credit head). A reporting line per user can replace this later.
 - **Exception due dates by severity** are a PoC default: critical 1 day, high 3, medium 7, low 14.
 - **The credit decision is the move itself.** The "In approval" stage has a review task that does not block, because the person who decides depends on the amount (delegated limits), not on who holds the task.
+- **E-sign is a test signature until a vendor is chosen** (decision 5). Mandate letters and referral agreements record the signer's typed name, time, network address and the document's SHA-256, and refuse a letter whose text changed. Letters are generated as text; PDF output arrives with the document service (M5).
+- **A lead converts into a new borrower organisation without a platform admin.** Relationship managers create the borrower as part of conversion (logged), then invite its admin. Platform admins still create every other kind of organisation.
 - **Lender loops and re-matching wait for the deal room (M10).** In M3, lender and agency tasks are added to a deal by staff; lender drop-out ends the deal as "Dropped by lenders" rather than re-matching.
 - **Sentry and OpenTelemetry are optional** until accounts exist; errors go to structured JSON logs.
 - **Mobile one-time codes** need a DLT-registered SMS provider, so borrowers use email codes in the PoC. Mobile numbers will be stored encrypted (FieldCrypto is in place).

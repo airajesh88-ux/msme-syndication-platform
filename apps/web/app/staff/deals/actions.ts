@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addDealTask, createDeal, transitionDeal } from "@msme/core";
+import { addDealTask, createDeal, sendMandateLetter, transitionDeal } from "@msme/core";
 import { runAction, str, type ActionResult } from "@/lib/actions";
 
 export async function createDealAction(_: unknown, fd: FormData): Promise<ActionResult> {
@@ -45,6 +45,13 @@ export async function addTaskAction(_: unknown, fd: FormData): Promise<ActionRes
       }),
     "Task added.",
   );
+  if (r.ok) revalidatePath(`/staff/deals/${dealId}`);
+  return r;
+}
+
+export async function sendMandateAction(_: unknown, fd: FormData): Promise<ActionResult> {
+  const dealId = str(fd, "dealId");
+  const r = await runAction((ctx) => sendMandateLetter(ctx, dealId), "Mandate letter sent to the borrower.");
   if (r.ok) revalidatePath(`/staff/deals/${dealId}`);
   return r;
 }

@@ -84,6 +84,8 @@ export const tasks = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
     completedBy: uuid("completed_by"),
     completionNote: text("completion_note"),
+    /** Screen where the task is done, for example the borrower's mandate letter page. */
+    href: text("href"),
     ...auditColumns(),
   },
   (t) => [

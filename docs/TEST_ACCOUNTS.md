@@ -40,3 +40,7 @@ without one. Borrower users can also ask for an emailed one-time code.
    second miss raises an exception under Exceptions, which risk or the credit officer clears.
 8. Controls hub: as risk, record a failed test for ACC-01 under Control register; it raises an
    exception, and the risk indicators update.
+9. Referral to mandate: as partner@ca, accept the referral agreement and refer a business. As rm,
+   take it under Leads, answer the checklist, and convert it into a deal (choose Precision Castings).
+   Send the mandate letter from the deal. As owner@castings, sign it under Mandate letters and do the
+   profile task under Tasks. As rm, move the deal to Mandated. The partner sees "Became a deal".

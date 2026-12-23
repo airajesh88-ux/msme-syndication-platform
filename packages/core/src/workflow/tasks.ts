@@ -92,6 +92,9 @@ export async function releaseTask(ctx: RequestContext, taskId: string) {
   });
 }
 
+/** Tasks that finish only when their own action happens (for example signing the letter), never by "Mark done". */
+export const ACTION_COMPLETED_TASKS = ["sign_mandate"];
+
 const completeSchema = z.object({ taskId: z.string().uuid(), note: z.string().trim().min(3, "Write a short note on what was done").max(2000) });
 
 export async function completeTask(ctx: RequestContext, raw: z.input<typeof completeSchema>) {
@@ -100,6 +103,7 @@ export async function completeTask(ctx: RequestContext, raw: z.input<typeof comp
     const t = await taskForUpdate(tx, input.taskId);
     if (t.status !== "open") throw new DomainError("CLOSED", "This task is already closed");
     if (!(await mayWork(ctx, tx, t))) throw new DomainError("NOT_YOURS", "This task is for another role or organisation");
+    if (t.templateKey && ACTION_COMPLETED_TASKS.includes(t.templateKey)) throw new DomainError("ACTION_NEEDED", "This task finishes when you do it on its own page");
     const now = new Date();
     await tx
       .update(tasks)
