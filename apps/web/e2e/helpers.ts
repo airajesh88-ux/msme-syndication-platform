@@ -59,3 +59,14 @@ export async function freshTotp(secret: string) {
   lastUsed.set(secret, step);
   return totp(secret);
 }
+
+/** Second step of sign-in; fails with the page's message if the code is refused. */
+export async function verifyTotp(page: Page, secret: string) {
+  await expect(page).toHaveURL(/\/sign-in\/two-factor/);
+  await page.getByLabel("Authenticator code").fill(await freshTotp(secret));
+  await page.getByRole("button", { name: "Verify" }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith("/sign-in"), { timeout: 15_000 }).catch(async () => {
+    const msg = await page.locator('[role="alert"]').allTextContents();
+    throw new Error(`Second-factor sign-in did not complete: ${msg.join(" | ")}`);
+  });
+}
