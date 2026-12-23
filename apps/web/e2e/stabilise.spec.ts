@@ -122,7 +122,7 @@ test("role matrix change is proposed by an admin and rejected by risk", async ({
   const card = r.getByTestId("change-request").filter({ hasText: "E2E: try adding report preparation" });
   await card.getByPlaceholder("Why rejected").fill("Not needed for the test");
   await card.getByRole("button", { name: "Reject" }).click();
-  await expect(r.getByRole("row").filter({ hasText: "Not needed for the test" }).getByText("rejected")).toBeVisible({ timeout: 15_000 });
+  await expect(r.getByRole("row").filter({ hasText: "Not needed for the test" }).getByText("rejected", { exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
 test("credit policy: credit head proposes, risk approves", async ({ browser }) => {
@@ -145,7 +145,7 @@ test("credit policy: credit head proposes, risk approves", async ({ browser }) =
   await card.getByPlaceholder("Checker comment").fill("Approved in test");
   await card.getByRole("button", { name: "Approve" }).click();
   // The request leaves the waiting list and shows as approved under Decided.
-  await expect(r.getByRole("row").filter({ hasText: "Approved in test" }).getByText("approved")).toBeVisible({ timeout: 15_000 });
+  await expect(r.getByRole("row").filter({ hasText: "Approved in test" }).getByText("approved", { exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
 test("auditor: reads everything, verifies the chain, sees no change controls", async ({ page }) => {
