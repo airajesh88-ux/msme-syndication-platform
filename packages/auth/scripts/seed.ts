@@ -5,10 +5,11 @@
  *   pnpm db:seed            reference data + synthetic demo data
  *   SEED_REFERENCE_ONLY=1   reference data only
  */
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { ALL_PERMISSIONS, ALL_ROLES, PERMISSIONS, ROLES, seededPermissionsFor, type RoleKey } from "@msme/authz";
 import { CONFIG_ITEMS } from "@msme/core";
 import {
+  authAccount,
   authUser,
   closeDb,
   configItems,
@@ -104,6 +105,14 @@ export async function seedSynthetic(password: string) {
       const created = await ctx.internalAdapter.createUser({ email: u.email, name: u.name, emailVerified: true }, { method: "admin" });
       await ctx.internalAdapter.linkAccount({ userId: created.id, providerId: "credential", accountId: created.id, password: hash });
       user = { id: created.id };
+    } else {
+      // Synthetic accounts always use the current SEED_PASSWORD, so changing it in the
+      // host's settings and redeploying takes effect. Also clears any sign-in lockout.
+      await db
+        .update(authAccount)
+        .set({ password: hash, updatedAt: new Date() })
+        .where(and(eq(authAccount.userId, user.id), eq(authAccount.providerId, "credential")));
+      await db.update(authUser).set({ failedSignInCount: 0, lockedUntil: null }).where(eq(authUser.id, user.id));
     }
     await db
       .insert(memberships)
@@ -119,7 +128,17 @@ async function main() {
   if (process.env.SEED_REFERENCE_ONLY === "1") return;
   const env = process.env.APP_ENV ?? "local";
   const password = process.env.SEED_PASSWORD ?? (env === "local" || env === "test" ? "Synthetic-Pass-2026!" : undefined);
-  if (!password || password.length < 12) throw new Error("Set SEED_PASSWORD (12+ characters) to seed synthetic users outside local and test");
+  if (!password || password.length < 12 || password.length > 128) {
+    // Sign-in accepts 12 to 128 characters, so a seed password outside that range could never be used.
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        msg: "synthetic users not seeded: SEED_PASSWORD must be 12 to 128 characters",
+        length: password?.length ?? 0,
+      }),
+    );
+    return;
+  }
   const r = await seedSynthetic(password);
   console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r }));
 }

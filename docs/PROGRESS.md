@@ -11,7 +11,7 @@
 - Vercel project `msme-syndication-platform` (Hobby), production at https://msme-syndication-platform.vercel.app, Git deploys from `main`.
 - Database: Neon Postgres through the Vercel integration (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`).
 - Production builds run migrations and the seed (`scripts/vercel-build.sh`) over the unpooled connection.
-- Secrets set by the owner in Vercel: `BETTER_AUTH_SECRET`, `FIELD_ENCRYPTION_KEY`, `SEED_PASSWORD`. `CRON_SECRET` is optional; without it the nightly audit-chain check is refused.
+- Secrets set by the owner in Vercel: `BETTER_AUTH_SECRET`, `FIELD_ENCRYPTION_KEY`, `SEED_PASSWORD`. `SEED_PASSWORD` must be 12 to 128 characters and is re-applied to the synthetic users on every production deploy. `CRON_SECRET` is optional; without it the nightly audit-chain check is refused.
 
 ## Tests (local run, 23 Dec 2026)
 - 56 permission matrix and SoD unit tests (every role × every permission; each SoD rule passes and blocks)
