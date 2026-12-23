@@ -56,12 +56,16 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
   if (rawUser.status && rawUser.status !== "active") return revoke("inactive");
 
   const jar = await cookies();
-  const principal = await loadPrincipal({
-    userId: rawUser.id,
-    activeOrgId: jar.get(ACTIVE_ORG_COOKIE)?.value ?? null,
-    mfaVerifiedAt: session.mfaVerifiedAt ? new Date(session.mfaVerifiedAt) : null,
-  });
-  const passkeys = await withTenant(SYSTEM_CONTEXT, (tx) => tx.select({ id: authPasskey.id }).from(authPasskey).where(eq(authPasskey.userId, rawUser.id)).limit(1));
+  // Independent lookups run side by side, so a page pays one database round trip for them, not three.
+  const [principal, passkeys, orgList] = await Promise.all([
+    loadPrincipal({
+      userId: rawUser.id,
+      activeOrgId: jar.get(ACTIVE_ORG_COOKIE)?.value ?? null,
+      mfaVerifiedAt: session.mfaVerifiedAt ? new Date(session.mfaVerifiedAt) : null,
+    }),
+    withTenant(SYSTEM_CONTEXT, (tx) => tx.select({ id: authPasskey.id }).from(authPasskey).where(eq(authPasskey.userId, rawUser.id)).limit(1)),
+    listUserOrgs(rawUser.id),
+  ]);
   const user: SessionUser = { id: rawUser.id, name: rawUser.name, email: rawUser.email, twoFactorEnabled: Boolean(rawUser.twoFactorEnabled), hasPasskey: passkeys.length > 0 };
   if (!principal) return { kind: "no_membership", user };
 
@@ -84,8 +88,7 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
   if (verdict === "mfa_enrol") return { kind: "mfa_enrol", user, principal };
   if (verdict === "mfa_verify") return { kind: "mfa_verify", user, principal };
 
-  const orgs = await listUserOrgs(user.id);
-  return { kind: "ok", user, principal, ctx: { principal, meta }, orgs, sessionId: session.id };
+  return { kind: "ok", user, principal, ctx: { principal, meta }, orgs: orgList, sessionId: session.id };
 });
 
 /** For pages: returns the context or redirects to the right sign-in step. */

@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { CHECKER_PERMISSION, type Permission } from "@msme/authz";
+import { CHECKER_PERMISSION, hasPermissionInActiveOrg, type Permission } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
 import { changeRequests, type Tx } from "@msme/db";
 import { withTenant } from "@msme/db";
@@ -130,12 +130,18 @@ export async function cancelChangeRequest(ctx: RequestContext, id: string) {
   });
 }
 
+/**
+ * Console users see every request. A maker without console access (for example a credit
+ * head proposing a credit-policy change) sees only the requests they raised.
+ */
 export async function listChangeRequests(ctx: RequestContext, status?: string) {
-  return act(ctx, "admin.access", {}, (tx) =>
+  const console = hasPermissionInActiveOrg(ctx.principal, "admin.access");
+  const statusFilter = status ? eq(changeRequests.status, status as never) : undefined;
+  return act(ctx, console ? "admin.access" : "config.change", {}, (tx) =>
     tx
       .select()
       .from(changeRequests)
-      .where(status ? eq(changeRequests.status, status as never) : undefined)
+      .where(console ? statusFilter : and(eq(changeRequests.makerId, ctx.principal.userId), statusFilter))
       .orderBy(desc(changeRequests.createdAt))
       .limit(200),
   );

@@ -1,11 +1,11 @@
 import { listFlags, listOrgs } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnSecondaryCls, Card, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { flagAction } from "../actions";
 
 export default async function FlagsPage() {
-  const s = await requireSession();
+  const s = await requireSection("flags");
   const [flags, orgs] = await Promise.all([listFlags(s.ctx), listOrgs(s.ctx)]);
   const env = process.env.APP_ENV ?? "local";
   return (

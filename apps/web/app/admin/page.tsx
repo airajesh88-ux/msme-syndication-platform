@@ -2,10 +2,18 @@ import Link from "next/link";
 import { can } from "@msme/authz";
 import { listChangeRequests, systemHealth } from "@msme/core";
 import { Badge, Card, fmtDate } from "@/components/ui";
+import { redirect, notFound } from "next/navigation";
+import { canOpenSection, visibleSections } from "@/lib/admin-sections";
 import { requireSession } from "@/lib/session";
 
 export default async function AdminHome() {
   const s = await requireSession();
+  if (!canOpenSection(s.principal, "overview")) {
+    // Roles with only some sections (for example a credit head's configuration) land on their first one.
+    const first = visibleSections(s.principal)[0];
+    if (first) redirect(first.href);
+    notFound();
+  }
   const pending = await listChangeRequests(s.ctx, "pending");
   const health = can(s.principal, "system.health.view") ? await systemHealth(s.ctx) : null;
   const chain = health?.jobs.find((j) => j.name === "audit.verify_chain")?.last;

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { hasPermissionInActiveOrg, ROLES } from "@msme/authz";
+import { ROLES } from "@msme/authz";
+import { visibleSections } from "@/lib/admin-sections";
 import type { SessionState } from "@/lib/session";
 import { ACTIVE_ORG_COOKIE, homeFor } from "@/lib/session";
 import { SignOutButton } from "./sign-out-button";
@@ -18,7 +19,8 @@ async function switchOrg(fd: FormData) {
 
 export function AppShell({ s, children }: { s: Ok; children: React.ReactNode }) {
   const active = s.orgs.find((o) => o.orgId === s.principal.activeOrgId);
-  const admin = hasPermissionInActiveOrg(s.principal, "admin.access");
+  const sections = visibleSections(s.principal);
+  const adminLabel = s.principal.activeOrgType === "platform" ? "Admin" : "Team";
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
@@ -26,7 +28,7 @@ export function AppShell({ s, children }: { s: Ok; children: React.ReactNode }) 
           <Link href={homeFor(s.principal.activeOrgType)} className="font-semibold text-blue-800">MSME Syndication</Link>
           <nav className="flex gap-3 text-sm">
             <Link href={homeFor(s.principal.activeOrgType)}>Home</Link>
-            {admin && <Link href="/admin">Admin</Link>}
+            {sections.length > 0 && <Link href={sections[0]!.href}>{adminLabel}</Link>}
             <Link href="/security">Security</Link>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">

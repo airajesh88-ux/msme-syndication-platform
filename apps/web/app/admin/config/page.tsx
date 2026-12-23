@@ -2,11 +2,11 @@ import { hasPermissionInActiveOrg } from "@msme/authz";
 import { diffConfig, listConfig } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, fmtDate, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { configAction } from "../actions";
 
 export default async function ConfigPage() {
-  const s = await requireSession();
+  const s = await requireSection("config");
   const items = await listConfig(s.ctx);
   const canChange = hasPermissionInActiveOrg(s.principal, "config.change");
   return (

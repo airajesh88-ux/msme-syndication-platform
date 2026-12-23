@@ -1,13 +1,13 @@
 import { listChangeRequests } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnSecondaryCls, Card, fmtDate, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { approveAction, cancelAction, rejectAction } from "../actions";
 
 const tone = { pending: "amber", approved: "green", rejected: "red", cancelled: "slate", failed: "red" } as const;
 
 export default async function ApprovalsPage() {
-  const s = await requireSession();
+  const s = await requireSection("approvals");
   const rows = await listChangeRequests(s.ctx);
   const pending = rows.filter((r) => r.status === "pending");
   const decided = rows.filter((r) => r.status !== "pending");

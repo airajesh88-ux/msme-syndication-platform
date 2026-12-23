@@ -1,0 +1,35 @@
+# Test accounts (synthetic data only)
+
+All 21 accounts use the password set in `SEED_PASSWORD` (12 to 128 characters; re-applied on every
+production deploy, which also clears lockouts). Staff and lender accounts set up an authenticator
+app at first sign-in; borrower admins too. Borrower finance, partner and agency users can sign in
+without one. Borrower users can also ask for an emailed one-time code.
+
+`scripts/role-walkthrough.ts` signs in as every account and opens every screen; run it after changes.
+
+| Account | Role | Lands on | Admin screens |
+|---|---|---|---|
+| admin@arranger.example.test | Platform admin | Staff workspace | All 11 |
+| admin2@arranger.example.test | Platform admin (second person for approvals) | Staff workspace | All 11 |
+| risk@arranger.example.test | Risk and compliance (independent checker) | Staff workspace | All except Invitations |
+| auditor@arranger.example.test | Auditor (read only) | Staff workspace | All except Invitations, read only |
+| head@arranger.example.test | Credit head | Staff workspace | Configuration, Approvals (own proposals) |
+| rm@arranger.example.test | Relationship manager | Staff workspace | Invitations (borrower companies only) |
+| support@arranger.example.test | Support | Staff workspace | Users, Organisations (view only) |
+| analyst@ / officer@ / committee@ / structuring@ / portfolio@ / finance@arranger.example.test | Credit, structuring, portfolio and finance staff | Staff workspace | None yet (their screens arrive in M3 onward) |
+| lender.admin@bank.example.test | Lender admin, Demo Bank | Lender portal | Team invitations for own bank |
+| lender.credit@bank.example.test | Lender credit, Demo Bank | Lender portal | None |
+| lender.admin@nbfc.example.test | Lender admin, Demo NBFC | Lender portal | Team invitations for own NBFC |
+| owner@castings.example.test | Borrower admin, Precision Castings | Borrower portal | Team invitations for own company |
+| accounts@castings.example.test | Borrower finance, Precision Castings | Borrower portal | None |
+| owner@textiles.example.test | Borrower admin, Shakti Textiles | Borrower portal | Team invitations for own company |
+| partner@ca.example.test | Referral partner | Partner portal | None |
+| valuer@valuers.example.test | Valuation agency | Agency portal | None |
+
+## Scenarios worth trying
+1. Maker and checker: as admin, assign a privileged role on a user's page; it waits in Approvals.
+   Sign in as admin2 and approve it. The same admin cannot approve their own request.
+2. Credit policy: as head, propose a change to delegated limits under Configuration; approve it as risk.
+3. Separation of duties: as auditor, every screen opens but nothing can be changed.
+4. Lockout: five wrong passwords lock an account for 15 minutes and alert risk and compliance.
+5. Tenant isolation: a lender admin sees and invites only within their own bank.

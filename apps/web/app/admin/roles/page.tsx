@@ -2,11 +2,11 @@ import { can } from "@msme/authz";
 import { getRoleMatrix } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { roleMatrixAction } from "../actions";
 
 export default async function RolesPage() {
-  const s = await requireSession();
+  const s = await requireSection("roles");
   const m = await getRoleMatrix(s.ctx);
   const grants = new Set(m.grants);
   const roles = [...m.roles].sort((a, b) => a.orgType.localeCompare(b.orgType));

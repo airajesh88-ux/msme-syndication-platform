@@ -2,11 +2,11 @@ import { can } from "@msme/authz";
 import { listOrgs } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnSecondaryCls, Card, Field, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { createOrgAction, orgStatusAction } from "../actions";
 
 export default async function OrgsPage() {
-  const s = await requireSession();
+  const s = await requireSection("orgs");
   const orgs = await listOrgs(s.ctx);
   return (
     <>

@@ -2,11 +2,11 @@ import { ROLES, can } from "@msme/authz";
 import { getUserDetail, listOrgs } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { assignRoleAction, forceSignOutAction, resetMfaAction, revokeRoleAction, userStatusAction } from "../../actions";
 
 export default async function UserDetail({ params }: { params: Promise<{ id: string }> }) {
-  const s = await requireSession();
+  const s = await requireSection("users");
   const { id } = await params;
   const [{ user, memberships, sessions }, orgs] = await Promise.all([getUserDetail(s.ctx, id), listOrgs(s.ctx)]);
   const self = user.id === s.user.id;

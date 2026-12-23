@@ -18,3 +18,9 @@ SPEC section 14 lists six decisions needed before a real launch. None blocks M0 
 - **Sentry and OpenTelemetry are optional** until accounts exist; errors go to structured JSON logs.
 - **Mobile one-time codes** need a DLT-registered SMS provider, so borrowers use email codes in the PoC. Mobile numbers will be stored encrypted (FieldCrypto is in place).
 - **Upstash Redis not used yet.** Rate limits use Better Auth's database storage, so no extra account is needed for the PoC.
+
+## Hosting region (23 Dec 2026)
+The Neon database was created in Washington, D.C. (iad1), so the app's functions now run in iad1 as
+well. With the app in Mumbai and the database in Washington, every database call crossed the world
+and a page took seconds. Before any real borrower or lender data, move both the database and the
+functions to an India region together (decision 3).

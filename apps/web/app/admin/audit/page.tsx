@@ -2,13 +2,13 @@ import { can } from "@msme/authz";
 import { searchAudit } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { btnSecondaryCls, Card, Field, fmtDate, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { verifyChainAction } from "../actions";
 
 type Search = { action?: string; entityType?: string; entityId?: string; actorUserId?: string; from?: string; to?: string; beforeSeq?: string };
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const s = await requireSession();
+  const s = await requireSection("audit");
   const sp = await searchParams;
   const filters = Object.fromEntries(Object.entries(sp).filter(([, v]) => v)) as Search;
   const rows = await searchAudit(s.ctx, { ...filters, limit: 100 });

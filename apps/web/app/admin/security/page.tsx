@@ -2,11 +2,11 @@ import { hasPermissionInActiveOrg } from "@msme/authz";
 import { securityOverview } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnSecondaryCls, Card, fmtDate, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { addAllowlistAction, removeAllowlistAction, revokeSessionAction } from "../actions";
 
 export default async function SecurityAdmin() {
-  const s = await requireSession();
+  const s = await requireSection("security");
   const o = await securityOverview(s.ctx);
   return (
     <>

@@ -1,11 +1,11 @@
 import { systemHealth } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnSecondaryCls, Card, fmtDate } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { retryJobAction, runJobAction } from "../actions";
 
 export default async function HealthPage() {
-  const s = await requireSession();
+  const s = await requireSection("health");
   const h = await systemHealth(s.ctx);
   return (
     <>

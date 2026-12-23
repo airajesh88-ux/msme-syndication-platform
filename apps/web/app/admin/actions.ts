@@ -38,6 +38,7 @@ export async function inviteAction(_: unknown, fd: FormData) {
     },
   ).then((r) => {
     revalidatePath("/admin/users");
+    revalidatePath("/admin/invitations");
     if (r.ok) return { ...r, message: (r.data as { status: string }).status === "pending_approval" ? "Privileged role: sent for approval by a second person" : "Invitation sent" };
     return r;
   });

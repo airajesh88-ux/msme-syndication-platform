@@ -56,8 +56,10 @@ export async function withTenant<T>(ctx: TenantContext, fn: (tx: Tx) => Promise<
   const role = APP_ROLE();
   if (!ROLE_RE.test(role)) throw new Error("Invalid DB_APP_ROLE");
   return getDb().transaction(async (tx) => {
-    await tx.execute(sql.raw(`set local role ${role}`));
+    // One round trip: set_config('role', ..., true) is SET LOCAL ROLE. This matters when the
+    // database is far from the app, since every statement pays the network latency.
     await tx.execute(sql`select
+      set_config('role', ${role}, true),
       set_config('app.user_id', ${ctx.userId ?? ""}, true),
       set_config('app.org_id', ${ctx.orgId ?? ""}, true),
       set_config('app.platform', ${ctx.platform ? "on" : "off"}, true),

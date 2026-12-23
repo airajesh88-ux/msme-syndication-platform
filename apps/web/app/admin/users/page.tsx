@@ -3,11 +3,11 @@ import { ROLES, can } from "@msme/authz";
 import { listOrgs, listUsers } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, inputCls } from "@/components/ui";
-import { requireSession } from "@/lib/session";
+import { requireSection } from "@/lib/admin-sections";
 import { inviteAction } from "../actions";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const s = await requireSession();
+  const s = await requireSection("users");
   const { q } = await searchParams;
   const [users, orgs] = await Promise.all([listUsers(s.ctx, q), listOrgs(s.ctx)]);
   const roleOptions = Object.entries(ROLES).filter(([k]) => k !== "super_admin");

@@ -316,3 +316,27 @@ export async function listInvitations(ctx: RequestContext) {
       .limit(200),
   );
 }
+
+/**
+ * Organisations the current user may invite into, with the roles that fit each:
+ * platform admins any organisation, other staff (relationship managers) borrower
+ * organisations, and lender or borrower admins only their own organisation.
+ */
+export async function listInviteTargets(ctx: RequestContext) {
+  const isPlatformAdmin = ctx.principal.memberships.some((m) => m.orgId === ctx.principal.activeOrgId && m.roleKey === "platform_admin");
+  const orgs = await act(ctx, invitePermission(ctx), {}, (tx) => {
+    const active = eq(organizations.status, "active");
+    const scope =
+      ctx.principal.activeOrgType !== "platform"
+        ? and(active, eq(organizations.id, ctx.principal.activeOrgId))
+        : isPlatformAdmin
+          ? active
+          : and(active, eq(organizations.type, "borrower"));
+    return tx.select({ id: organizations.id, name: organizations.name, type: organizations.type }).from(organizations).where(scope).orderBy(asc(organizations.name));
+  });
+  const types = new Set(orgs.map((o) => o.type));
+  const roles = (Object.entries(ROLES) as [RoleKey, (typeof ROLES)[RoleKey]][])
+    .filter(([k, r]) => k !== "super_admin" && types.has(r.orgType))
+    .map(([key, r]) => ({ key, name: r.name, orgType: r.orgType, privileged: r.privileged }));
+  return { orgs, roles };
+}

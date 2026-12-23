@@ -2,6 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { AuthzError } from "@msme/authz";
 import {
+  listChangeRequests,
+  listInviteTargets,
   approveChangeRequest,
   assignRole,
   cancelChangeRequest,
@@ -163,5 +165,30 @@ describe("principal loading", () => {
   it("defaults to the platform organisation and ignores suspended orgs", async () => {
     const p = await loadPrincipal({ userId: await userId("admin@arranger.example.test"), mfaVerifiedAt: null });
     expect(p?.activeOrgType).toBe("platform");
+  });
+});
+
+describe("screens for partial-access roles", () => {
+  it("a credit head sees only the change requests they proposed", async () => {
+    const head = await ctxFor("head@arranger.example.test");
+    const rows = await listChangeRequests(head);
+    const headId = await userId("head@arranger.example.test");
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.makerId === headId)).toBe(true);
+    const admin = await ctxFor("admin@arranger.example.test");
+    expect((await listChangeRequests(admin)).length).toBeGreaterThan(rows.length);
+  });
+
+  it("invite targets follow who may invite whom", async () => {
+    const admin = await listInviteTargets(await ctxFor("admin@arranger.example.test"));
+    expect(new Set(admin.orgs.map((o) => o.type))).toEqual(new Set(["platform", "lender", "borrower", "partner", "agency"]));
+    const rm = await listInviteTargets(await ctxFor("rm@arranger.example.test"));
+    expect(rm.orgs.length).toBeGreaterThan(0);
+    expect(rm.orgs.every((o) => o.type === "borrower")).toBe(true);
+    expect(rm.roles.every((r) => r.orgType === "borrower")).toBe(true);
+    const lender = await listInviteTargets(await ctxFor("lender.admin@bank.example.test"));
+    expect(lender.orgs.map((o) => o.id)).toEqual([await orgId("Demo Bank Ltd (synthetic)")]);
+    expect(lender.roles.every((r) => r.orgType === "lender")).toBe(true);
+    await expect(listInviteTargets(await ctxFor("auditor@arranger.example.test"))).rejects.toBeInstanceOf(AuthzError);
   });
 });
