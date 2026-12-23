@@ -44,9 +44,8 @@ test("RM creates a deal; the stage waits for its task; the RM does it from Tasks
 
   await page.goto(dealUrl);
   await page.getByRole("button", { name: "Move to Qualified" }).click();
-  await ok(page, "Moved.");
-  await page.reload();
-  await expect(page.getByText("Qualified", { exact: true }).first()).toBeVisible();
+  // The page redraws at the new stage, so its move buttons and the borrower's task appear.
+  await expect(page.getByRole("button", { name: "Move to Mandated" })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("row").filter({ hasText: "Share your company profile" })).toBeVisible();
 });
 
