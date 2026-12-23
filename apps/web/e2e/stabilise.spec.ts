@@ -212,5 +212,7 @@ test("own security page: sessions listed and another session revoked", async ({ 
   await expect(page.getByRole("heading", { name: "Your account security" })).toBeVisible();
   const other = page.getByRole("row").filter({ hasText: "Other laptop" });
   await other.getByRole("button", { name: "Sign out" }).click();
-  await ok(page, "Session signed out");
+  // The signed-out session leaves the list; this device stays signed in.
+  await expect(page.getByRole("row").filter({ hasText: "Other laptop" })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("This device")).toBeVisible();
 });
