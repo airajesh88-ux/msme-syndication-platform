@@ -175,8 +175,8 @@ test("auditor: reads everything, verifies the chain, sees no change controls", a
 test("relationship manager invites a borrower user; lender admin invites into own bank only", async ({ browser }) => {
   const rm = await (await browser.newContext()).newPage();
   await signInFresh(rm, "rm@arranger.example.test");
-  await rm.goto("/admin");
-  await expect(rm).toHaveURL(/\/admin\/invitations/);
+  // sign-in.spec.ts also gives this user the support role, so open Invitations directly.
+  await rm.goto("/admin/invitations");
   const f = form(rm, "Send invitation");
   await expect(f.getByLabel("Organisation").locator("option", { hasText: "(lender)" })).toHaveCount(0);
   await f.getByLabel("Name").fill("RM Invitee");
