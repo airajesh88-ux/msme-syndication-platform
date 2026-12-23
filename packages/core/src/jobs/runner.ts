@@ -1,12 +1,13 @@
 import { desc, eq } from "drizzle-orm";
 import { auditHead, checkpointStillPresent, verifyAuditChain, writeAudit } from "@msme/audit";
-import { exceptions, jobRuns, SYSTEM_CONTEXT, withTenant, type Tx } from "@msme/db";
+import { jobRuns, SYSTEM_CONTEXT, withTenant, type Tx } from "@msme/db";
+import { raiseException, recordControlRun } from "../controls/exceptions";
 import { logger } from "../adapters";
 
 /**
  * Job runner behind a small interface. In the PoC, jobs are triggered by Vercel Cron
- * (or a person in the admin console); Inngest replaces the trigger in M3 without
- * changing the job functions.
+ * (or a person in the admin console, or a page load when a check is overdue). Inngest can
+ * replace the trigger later without changing the job functions (see OPEN_QUESTIONS).
  */
 export type JobFn = (tx: Tx) => Promise<Record<string, unknown>>;
 
@@ -35,6 +36,15 @@ export async function runJob(name: string, opts: { triggeredBy?: string | null; 
   }
 }
 
+/** Runs a job if it has not started in the last few minutes (used on page loads, since the PoC's cron runs only daily). */
+export async function runIfStale(name: string, minutes: number) {
+  const [last] = await withTenant(SYSTEM_CONTEXT, (tx) =>
+    tx.select({ startedAt: jobRuns.startedAt }).from(jobRuns).where(eq(jobRuns.job, name)).orderBy(desc(jobRuns.startedAt)).limit(1),
+  );
+  if (last && Date.now() - last.startedAt.getTime() < minutes * 60_000) return null;
+  return runJob(name);
+}
+
 /** Nightly audit chain verification (SPEC 7): recompute every link and check the last checkpoint still exists. */
 defineJob("audit.verify_chain", "Verify the audit log hash chain", async (tx) => {
   const breaks = await verifyAuditChain(tx);
@@ -48,15 +58,27 @@ defineJob("audit.verify_chain", "Verify the audit log hash chain", async (tx) =>
   const lastCheckpoint = (prev?.detail as { head?: { seq: number; hash: string } } | null)?.head;
   const truncated = lastCheckpoint ? !(await checkpointStillPresent(tx, lastCheckpoint)) : false;
   const head = await auditHead(tx);
+  let exceptionId: string | null = null;
   if (breaks.length || truncated) {
-    await tx.insert(exceptions).values({
+    const { exception } = await raiseException(tx, { userId: null, orgId: null }, {
       code: "AUDIT_CHAIN_BROKEN",
       severity: "critical",
+      title: "The audit log hash chain is broken",
       entityType: "audit_log",
+      controlCode: "AUD-01",
       detail: { breaks: breaks.slice(0, 50), truncatedSince: truncated ? lastCheckpoint : null },
+      dedupeKey: "audit:chain",
     });
+    exceptionId = exception.id;
     await writeAudit(tx, { userId: null, orgId: null }, { action: "security.alert.audit_chain", entityType: "audit_log", after: { breaks: breaks.length, truncated } });
   }
+  await recordControlRun(tx, {
+    controlCode: "AUD-01",
+    result: breaks.length || truncated ? "fail" : "pass",
+    kind: "automated",
+    notes: breaks.length || truncated ? `${breaks.length} broken links${truncated ? ", records removed since the last check" : ""}` : `Chain intact up to record ${head?.seq ?? 0}`,
+    exceptionId,
+  });
   await writeAudit(tx, { userId: null, orgId: null }, { action: "audit.chain_verified", entityType: "audit_log", after: { intact: !breaks.length && !truncated } });
   return { intact: breaks.length === 0 && !truncated, breaks: breaks.length, truncated, head };
 });

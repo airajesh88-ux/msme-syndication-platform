@@ -1,0 +1,50 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { addDealTask, createDeal, transitionDeal } from "@msme/core";
+import { runAction, str, type ActionResult } from "@/lib/actions";
+
+export async function createDealAction(_: unknown, fd: FormData): Promise<ActionResult> {
+  const r = await runAction((ctx) =>
+    createDeal(ctx, { name: str(fd, "name"), borrowerOrgId: str(fd, "borrowerOrgId"), amountRupees: str(fd, "amountRupees"), loanType: str(fd, "loanType") as never }),
+  );
+  if (r.ok) {
+    revalidatePath("/staff/deals");
+    redirect(`/staff/deals/${(r.data as { id: string }).id}`);
+  }
+  return r;
+}
+
+export async function transitionAction(_: unknown, fd: FormData): Promise<ActionResult> {
+  const dealId = str(fd, "dealId");
+  const r = await runAction(
+    (ctx) => transitionDeal(ctx, { dealId, to: str(fd, "to"), reason: str(fd, "reason") || undefined, overrideReason: str(fd, "overrideReason") || undefined }),
+    "Moved.",
+  );
+  if (r.ok) {
+    revalidatePath(`/staff/deals/${dealId}`);
+    revalidatePath("/staff/deals");
+    revalidatePath("/tasks");
+  }
+  return r;
+}
+
+export async function addTaskAction(_: unknown, fd: FormData): Promise<ActionResult> {
+  const dealId = str(fd, "dealId");
+  const [orgId, role] = str(fd, "target").split("|");
+  const r = await runAction(
+    (ctx) =>
+      addDealTask(ctx, {
+        dealId,
+        orgId: orgId ?? "",
+        role: role ?? "",
+        title: str(fd, "title"),
+        description: str(fd, "description") || undefined,
+        dueHours: str(fd, "dueHours"),
+        required: fd.get("required") === "on",
+      }),
+    "Task added.",
+  );
+  if (r.ok) revalidatePath(`/staff/deals/${dealId}`);
+  return r;
+}

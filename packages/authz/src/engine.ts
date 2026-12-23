@@ -52,7 +52,7 @@ export class AuthzError extends Error {
   }
 }
 
-const READ_PERMS = new Set<string>(["deal.view", "borrower.view", "user.view", "config.view", "audit.read", "security.view", "system.health.view", "task.view", "deal_room.view", "role.matrix.view", "admin.access", "audit.verify"]);
+const READ_PERMS = new Set<string>(["deal.view", "borrower.view", "user.view", "config.view", "audit.read", "security.view", "system.health.view", "task.view", "deal_room.view", "role.matrix.view", "admin.access", "audit.verify", "control.view"]);
 
 export function rolesInActiveOrg(p: Principal): MembershipFact[] {
   return p.memberships.filter((m) => m.orgId === p.activeOrgId);

@@ -29,6 +29,20 @@
       "when": 1798038122089,
       "tag": "0003_auth_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798056246796,
+      "tag": "0004_workflow_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798056262821,
+      "tag": "0005_workflow_rls",
+      "breakpoints": true
     }
   ]
 }

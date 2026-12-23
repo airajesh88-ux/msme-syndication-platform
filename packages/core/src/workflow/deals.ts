@@ -1,0 +1,279 @@
+import { aliasedTable, and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { evaluate, AuthzError, type ResourceFacts } from "@msme/authz";
+import { writeAudit } from "@msme/audit";
+import { authUser, deals, organizations, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
+import { act, actorOf, DomainError, logDenial, read, type RequestContext } from "../context";
+import { platformOrgId, workflowConfig } from "./config";
+import { findTransition, isDealState, STATE_LABELS, TERMINAL_STATES, transitionsFrom, type DealState, type TransitionDef } from "./definition";
+
+export const LOAN_TYPES = ["Term loan", "Working capital", "Machinery finance", "Supply chain finance", "Refinance"] as const;
+
+const createSchema = z.object({
+  name: z.string().trim().min(3).max(120),
+  borrowerOrgId: z.string().uuid(),
+  amountRupees: z.coerce.number().int("Whole rupees only").min(100_000, "At least ₹1,00,000").max(10_000_000_000, "At most ₹1,000 crore"),
+  loanType: z.enum(LOAN_TYPES),
+});
+
+/** Creates tasks and SLA timers for a stage from configuration (SPEC 6.1). */
+async function createStageTasks(tx: Tx, deal: { id: string; code: string; borrowerOrgId: string }, state: DealState, actorId: string | null) {
+  if (TERMINAL_STATES.includes(state)) return [];
+  const cfg = await workflowConfig(tx);
+  const templates = cfg.templates[state] ?? [];
+  if (!templates.length) return [];
+  const platform = await platformOrgId(tx);
+  const now = Date.now();
+  const rows = await tx
+    .insert(tasks)
+    .values(
+      templates.map((t) => ({
+        orgId: t.party === "borrower" ? deal.borrowerOrgId : platform,
+        dealId: deal.id,
+        dealRef: deal.code,
+        workflowState: state,
+        templateKey: t.key,
+        title: t.title,
+        assigneeRole: t.role,
+        required: t.required,
+        dueAt: new Date(now + cfg.hoursFor(state, t) * 3_600_000),
+        createdBy: actorId,
+      })),
+    )
+    .returning();
+  await tx.insert(slaTimers).values(rows.map((r) => ({ taskId: r.id, orgId: r.orgId, dueAt: r.dueAt })));
+  return rows;
+}
+
+/** Cancels a stage's open tasks when the deal leaves it (they no longer apply). */
+async function cancelStageTasks(tx: Tx, dealId: string, state: string, actorId: string) {
+  const cancelled = await tx
+    .update(tasks)
+    .set({ status: "cancelled", updatedAt: new Date(), updatedBy: actorId, completionNote: "The deal left this stage" })
+    .where(and(eq(tasks.dealId, dealId), eq(tasks.workflowState, state), eq(tasks.status, "open")))
+    .returning({ id: tasks.id });
+  if (cancelled.length) {
+    await tx
+      .update(slaTimers)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(and(inArray(slaTimers.taskId, cancelled.map((c) => c.id)), eq(slaTimers.status, "running")));
+  }
+  return cancelled.length;
+}
+
+export async function createDeal(ctx: RequestContext, raw: z.input<typeof createSchema>) {
+  const input = createSchema.parse(raw);
+  return act(ctx, "deal.create", {}, async (tx) => {
+    const [borrower] = await tx.select().from(organizations).where(eq(organizations.id, input.borrowerOrgId));
+    if (!borrower || borrower.type !== "borrower") throw new DomainError("BAD_BORROWER", "Choose a borrower organisation");
+    if (borrower.status !== "active") throw new DomainError("BAD_BORROWER", "This borrower organisation is suspended");
+    const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(deals);
+    const code = `DL-${String(n + 1001).padStart(4, "0")}`;
+    const [deal] = await tx
+      .insert(deals)
+      .values({
+        code,
+        name: input.name,
+        borrowerOrgId: borrower.id,
+        ownerUserId: ctx.principal.userId,
+        amountPaise: BigInt(input.amountRupees) * 100n,
+        loanType: input.loanType,
+        createdBy: ctx.principal.userId,
+      })
+      .returning();
+    const [wf] = await tx.insert(workflowInstances).values({ entityId: deal!.id, orgId: borrower.id, state: "lead", createdBy: ctx.principal.userId }).returning();
+    await tx.insert(workflowTransitions).values({ instanceId: wf!.id, fromState: null, toState: "lead", actorUserId: ctx.principal.userId, reason: "Deal created" });
+    await writeAudit(tx, actorOf(ctx), {
+      action: "deal.created",
+      entityType: "deal",
+      entityId: deal!.id,
+      after: { code, name: deal!.name, borrowerOrgId: borrower.id, amountPaise: deal!.amountPaise, loanType: deal!.loanType, state: "lead" },
+    });
+    await createStageTasks(tx, deal!, "lead", ctx.principal.userId);
+    return deal!;
+  });
+}
+
+const owner = aliasedTable(authUser, "owner");
+
+export async function listDeals(ctx: RequestContext, filter: { state?: string } = {}) {
+  return read(ctx, "deal.view", async (tx) => {
+    const rows = await tx
+      .select({
+        id: deals.id,
+        code: deals.code,
+        name: deals.name,
+        amountPaise: deals.amountPaise,
+        loanType: deals.loanType,
+        createdAt: deals.createdAt,
+        borrower: organizations.name,
+        owner: owner.name,
+        state: workflowInstances.state,
+        stateEnteredAt: workflowInstances.stateEnteredAt,
+        openTasks: sql<number>`(select count(*)::int from tasks t where t.deal_id = ${deals.id} and t.status = 'open')`,
+        overdueTasks: sql<number>`(select count(*)::int from tasks t where t.deal_id = ${deals.id} and t.status = 'open' and t.due_at < now())`,
+      })
+      .from(deals)
+      .innerJoin(workflowInstances, and(eq(workflowInstances.entityType, "deal"), eq(workflowInstances.entityId, deals.id)))
+      .innerJoin(organizations, eq(organizations.id, deals.borrowerOrgId))
+      .leftJoin(owner, eq(owner.id, deals.ownerUserId))
+      .where(filter.state && isDealState(filter.state) ? eq(workflowInstances.state, filter.state) : sql`true`)
+      .orderBy(desc(deals.createdAt))
+      .limit(200);
+    return rows;
+  });
+}
+
+async function loadDealTx(tx: Tx, dealId: string, lock = false) {
+  const q = tx
+    .select({ deal: deals, wf: workflowInstances })
+    .from(deals)
+    .innerJoin(workflowInstances, and(eq(workflowInstances.entityType, "deal"), eq(workflowInstances.entityId, deals.id)))
+    .where(eq(deals.id, dealId));
+  const [row] = lock ? await q.for("update") : await q;
+  if (!row) throw new DomainError("NOT_FOUND", "Deal not found");
+  return row;
+}
+
+/** Facts for the permission check of a move: amount for delegated limits; preparer and originator for SoD. */
+async function factsFor(tx: Tx, deal: typeof deals.$inferSelect, wf: typeof workflowInstances.$inferSelect, def: TransitionDef): Promise<ResourceFacts> {
+  if (def.permission !== "memo.approve") return {};
+  const [submitted] = await tx
+    .select({ actor: workflowTransitions.actorUserId })
+    .from(workflowTransitions)
+    .where(and(eq(workflowTransitions.instanceId, wf.id), eq(workflowTransitions.toState, "in_approval")))
+    .orderBy(desc(workflowTransitions.occurredAt))
+    .limit(1);
+  return { amountPaise: deal.amountPaise, preparedBy: submitted?.actor ?? null, originatedBy: deal.ownerUserId };
+}
+
+async function openRequiredTasks(tx: Tx, dealId: string, state: string) {
+  return tx
+    .select({ id: tasks.id, title: tasks.title })
+    .from(tasks)
+    .where(and(eq(tasks.dealId, dealId), eq(tasks.workflowState, state), eq(tasks.status, "open"), eq(tasks.required, true)));
+}
+
+export async function getDeal(ctx: RequestContext, dealId: string) {
+  return read(ctx, "deal.view", async (tx) => {
+    const { deal, wf } = await loadDealTx(tx, dealId);
+    const [borrower] = await tx.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, deal.borrowerOrgId));
+    const [ownerRow] = await tx.select({ name: authUser.name }).from(authUser).where(eq(authUser.id, deal.ownerUserId));
+    const actor = aliasedTable(authUser, "actor");
+    const history = await tx
+      .select({ t: workflowTransitions, actorName: actor.name })
+      .from(workflowTransitions)
+      .leftJoin(actor, eq(actor.id, workflowTransitions.actorUserId))
+      .where(eq(workflowTransitions.instanceId, wf.id))
+      .orderBy(desc(workflowTransitions.occurredAt));
+    const assignee = aliasedTable(authUser, "assignee");
+    const taskRows = await tx
+      .select({ task: tasks, timer: slaTimers, org: organizations.name, assigneeName: assignee.name })
+      .from(tasks)
+      .leftJoin(slaTimers, eq(slaTimers.taskId, tasks.id))
+      .innerJoin(organizations, eq(organizations.id, tasks.orgId))
+      .leftJoin(assignee, eq(assignee.id, tasks.assigneeUserId))
+      .where(eq(tasks.dealId, deal.id))
+      .orderBy(asc(tasks.createdAt));
+    const blocking = await openRequiredTasks(tx, deal.id, wf.state);
+    const moves = await Promise.all(
+      transitionsFrom(wf.state).map(async (def) => {
+        const d = evaluate(ctx.principal, def.permission, await factsFor(tx, deal, wf, def));
+        return {
+          to: def.to as DealState,
+          label: def.label,
+          kind: def.kind,
+          reasonRequired: def.reasonRequired,
+          guarded: def.guarded,
+          allowed: d.allowed || (!d.allowed && d.code === "STEP_UP_REQUIRED"),
+          needsStepUp: !d.allowed && d.code === "STEP_UP_REQUIRED",
+          refusal: d.allowed ? null : d.code === "STEP_UP_REQUIRED" ? null : d.reason,
+        };
+      }),
+    );
+    return { deal, wf, borrower: borrower?.name ?? "", owner: ownerRow?.name ?? "", history, tasks: taskRows, blocking, moves };
+  });
+}
+
+const transitionSchema = z.object({
+  dealId: z.string().uuid(),
+  to: z.string(),
+  reason: z.string().trim().max(1000).optional(),
+  overrideReason: z.string().trim().max(1000).optional(),
+});
+
+/**
+ * Moves a deal to another stage (SPEC 6.1). Illegal moves are refused; the actor needs the
+ * stage's permission (with delegated limits and SoD); forward moves wait for the stage's
+ * required tasks unless someone allowed to override writes down why.
+ */
+export async function transitionDeal(ctx: RequestContext, raw: z.input<typeof transitionSchema>) {
+  const input = transitionSchema.parse(raw);
+  const current = await read(ctx, "deal.view", (tx) => loadDealTx(tx, input.dealId));
+  const def = findTransition(current.wf.state, input.to);
+  if (!def) {
+    await logDenial(ctx, "deal.view", "ILLEGAL_TRANSITION", `${current.wf.state} → ${input.to}`, "WF-01");
+    throw new DomainError("ILLEGAL_TRANSITION", `A deal cannot move from ${STATE_LABELS[current.wf.state as DealState] ?? current.wf.state} to ${isDealState(input.to) ? STATE_LABELS[input.to] : input.to}`);
+  }
+  if (def.reasonRequired && (input.reason ?? "").length < 5) throw new DomainError("REASON_REQUIRED", "Write a reason of at least 5 characters");
+
+  return act(
+    ctx,
+    def.permission,
+    async (tx) => factsFor(tx, current.deal, current.wf, def),
+    async (tx) => {
+      const { deal, wf } = await loadDealTx(tx, input.dealId, true);
+      if (wf.state !== current.wf.state) throw new DomainError("STALE", "The deal moved while you were looking at it. Reload the page and try again.");
+      let override: string | null = null;
+      let failures: { id: string; title: string }[] = [];
+      if (def.guarded) {
+        failures = await openRequiredTasks(tx, deal.id, wf.state);
+        if (failures.length) {
+          if (!input.overrideReason || input.overrideReason.length < 10) {
+            throw new DomainError("GUARD_FAILED", `Finish these tasks first: ${failures.map((f) => f.title).join("; ")}`);
+          }
+          const d = evaluate(ctx.principal, "workflow.override");
+          if (!d.allowed) {
+            await logDenial(ctx, "workflow.override", d.code, d.reason);
+            throw new AuthzError(d.code, d.code === "STEP_UP_REQUIRED" ? d.reason : "Your role cannot override a stage rule", "workflow.override");
+          }
+          override = input.overrideReason;
+        }
+      }
+      const cancelled = await cancelStageTasks(tx, deal.id, wf.state, ctx.principal.userId);
+      const [moved] = await tx
+        .update(workflowInstances)
+        .set({ state: def.to, stateEnteredAt: new Date(), version: wf.version + 1, updatedAt: new Date(), updatedBy: ctx.principal.userId })
+        .where(and(eq(workflowInstances.id, wf.id), eq(workflowInstances.version, wf.version)))
+        .returning();
+      if (!moved) throw new DomainError("STALE", "The deal moved while you were looking at it. Reload the page and try again.");
+      const [tr] = await tx
+        .insert(workflowTransitions)
+        .values({
+          instanceId: wf.id,
+          fromState: wf.state,
+          toState: def.to,
+          actorUserId: ctx.principal.userId,
+          reason: input.reason || null,
+          overrideReason: override,
+          guardFailures: override ? failures : null,
+        })
+        .returning();
+      await writeAudit(tx, actorOf(ctx), {
+        action: override ? "deal.transition_overridden" : "deal.transition",
+        entityType: "deal",
+        entityId: deal.id,
+        before: { state: wf.state },
+        after: { state: def.to, kind: def.kind, reason: input.reason ?? null, overrideReason: override, skippedTasks: override ? failures.map((f) => f.title) : [], cancelledTasks: cancelled, transitionId: tr!.id },
+      });
+      const created = await createStageTasks(tx, deal, def.to, ctx.principal.userId);
+      return { from: wf.state as DealState, to: def.to, override: Boolean(override), tasksCreated: created.length };
+    },
+  );
+}
+
+export async function listBorrowerOrgs(ctx: RequestContext) {
+  return read(ctx, "deal.create", (tx) =>
+    tx.select({ id: organizations.id, name: organizations.name }).from(organizations).where(and(eq(organizations.type, "borrower"), eq(organizations.status, "active"))).orderBy(asc(organizations.name)),
+  );
+}

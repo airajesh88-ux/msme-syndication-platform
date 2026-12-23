@@ -14,7 +14,11 @@ SPEC section 14 lists six decisions needed before a real launch. None blocks M0 
 ## Deviations from the spec, with reasons
 - **Organisations and roles live in the platform's own tables, not Better Auth's organization plugin.** The plugin lets organisation admins add members directly, which would bypass maker and checker on privileged roles. See docs/adr/0001-identity-and-roles.md.
 - **Better Auth admin plugin not used.** It includes impersonation, which the spec forbids. Admin functions (deactivate, force sign-out, reset second factor) are implemented in `packages/core/src/admin/users.ts` with step-up and audit.
-- **Scheduled jobs use Vercel Cron for now** (the nightly audit chain check). Inngest needs an account; the job functions are written so Inngest can trigger them unchanged in M3.
+- **Scheduled jobs use Vercel Cron, not Inngest** (M3 asks for Inngest). Inngest needs its own account and keys, which the owner would set up. Vercel's free plan runs cron once a day, so one daily call runs the audit chain check, the deadline check, exception ageing and the KRI reading, and the deadline check also runs on page loads (Deals, Tasks) at most every 15 minutes. The job functions take no trigger-specific input, so Inngest can call them unchanged.
+- **"The owner's manager" is a role, not a person** (SPEC 6.1). There is no reporting line in the data yet, so a missed deadline escalates to the role set in `workflow.sla_escalation` (for example an RM's task goes to the credit head). A reporting line per user can replace this later.
+- **Exception due dates by severity** are a PoC default: critical 1 day, high 3, medium 7, low 14.
+- **The credit decision is the move itself.** The "In approval" stage has a review task that does not block, because the person who decides depends on the amount (delegated limits), not on who holds the task.
+- **Lender loops and re-matching wait for the deal room (M10).** In M3, lender and agency tasks are added to a deal by staff; lender drop-out ends the deal as "Dropped by lenders" rather than re-matching.
 - **Sentry and OpenTelemetry are optional** until accounts exist; errors go to structured JSON logs.
 - **Mobile one-time codes** need a DLT-registered SMS provider, so borrowers use email codes in the PoC. Mobile numbers will be stored encrypted (FieldCrypto is in place).
 - **Upstash Redis not used yet.** Rate limits use Better Auth's database storage, so no extra account is needed for the PoC.

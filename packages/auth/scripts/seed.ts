@@ -7,7 +7,7 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 import { ALL_PERMISSIONS, ALL_ROLES, PERMISSIONS, ROLES, seededPermissionsFor, type RoleKey } from "@msme/authz";
-import { CONFIG_ITEMS } from "@msme/core";
+import { completeTask, CONFIG_ITEMS, CONTROL_REGISTER, createDeal, loadPrincipal, transitionDeal, type RequestContext } from "@msme/core";
 import {
   authAccount,
   authUser,
@@ -19,6 +19,10 @@ import {
   organizations,
   permissions,
   rolePermissions,
+  controls,
+  deals,
+  tasks,
+  workflowInstances,
   roles,
   type OrgType,
 } from "@msme/db";
@@ -26,6 +30,7 @@ import { getAuth } from "../src/auth";
 
 export async function seedReference() {
   const db = getDb();
+  const known = new Set((await db.select({ key: permissions.key }).from(permissions)).map((r) => r.key));
   for (const key of ALL_PERMISSIONS) {
     const p = PERMISSIONS[key];
     await db.insert(permissions).values({ key, description: p.description, stepUp: p.stepUp }).onConflictDoUpdate({ target: permissions.key, set: { description: p.description, stepUp: p.stepUp } });
@@ -41,6 +46,18 @@ export async function seedReference() {
       const rows = seededPermissionsFor(role).map((p) => ({ roleKey: role, permissionKey: p }));
       if (rows.length) await db.insert(rolePermissions).values(rows).onConflictDoNothing();
     }
+  } else {
+    // A permission added in a later milestone gets its default roles once, when it first appears.
+    // Existing mappings are left alone, because changes to them go through maker and checker.
+    const added = ALL_PERMISSIONS.filter((p) => !known.has(p));
+    for (const role of ALL_ROLES) {
+      const rows = seededPermissionsFor(role).filter((p) => added.includes(p)).map((p) => ({ roleKey: role, permissionKey: p }));
+      if (rows.length) await db.insert(rolePermissions).values(rows).onConflictDoNothing();
+    }
+  }
+  for (const c of CONTROL_REGISTER) {
+    const v = { name: c.name, objective: c.objective, ownerRole: c.ownerRole, frequency: c.frequency, kind: c.kind, status: c.status, linkedJob: c.linkedJob ?? null, milestone: c.milestone ?? null };
+    await db.insert(controls).values({ code: c.code, ...v }).onConflictDoUpdate({ target: controls.code, set: v });
   }
   for (const item of CONFIG_ITEMS) {
     await db.insert(configItems).values({ key: item.key, description: item.description, category: item.category, schemaName: item.schemaName }).onConflictDoNothing();
@@ -122,6 +139,49 @@ export async function seedSynthetic(password: string) {
   return { orgs: Object.keys(orgIds).length, users: SEED_USERS.length };
 }
 
+/** Synthetic sample deals at different stages, so the pipeline is not empty. Created once. */
+const SAMPLE_DEALS = [
+  { name: "Capacity expansion: new furnace line", borrower: "Precision Castings Pvt Ltd (synthetic)", amountRupees: 45_000_000, loanType: "Machinery finance", stage: "analysis" },
+  { name: "Working capital renewal", borrower: "Shakti Textiles (synthetic)", amountRupees: 8_000_000, loanType: "Working capital", stage: "qualified" },
+  { name: "Term loan for warehouse", borrower: "Precision Castings Pvt Ltd (synthetic)", amountRupees: 15_000_000, loanType: "Term loan", stage: "lead" },
+] as const;
+const STAGE_PATH = ["lead", "qualified", "mandated", "onboarding", "analysis"];
+const ACTOR_BY_ROLE: Record<string, string> = {
+  relationship_manager: "rm@arranger.example.test",
+  borrower_admin: "owner@castings.example.test",
+  borrower_finance: "accounts@castings.example.test",
+};
+
+export async function seedSampleDeals() {
+  const db = getDb();
+  const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(deals);
+  if (n > 0) return { deals: 0 };
+  const ctxOf = async (email: string): Promise<RequestContext> => {
+    const [u] = await db.select({ id: authUser.id }).from(authUser).where(eq(authUser.email, email));
+    const p = await loadPrincipal({ userId: u!.id, mfaVerifiedAt: new Date() });
+    return { principal: p!, meta: { requestId: "seed" } };
+  };
+  const rm = await ctxOf("rm@arranger.example.test");
+  let created = 0;
+  for (const d of SAMPLE_DEALS) {
+    const [b] = await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.name, d.borrower));
+    if (!b) continue;
+    const deal = await createDeal(rm, { name: d.name, borrowerOrgId: b.id, amountRupees: d.amountRupees, loanType: d.loanType });
+    created++;
+    for (const to of STAGE_PATH.slice(1, STAGE_PATH.indexOf(d.stage) + 1)) {
+      const [wf] = await db.select().from(workflowInstances).where(eq(workflowInstances.entityId, deal.id));
+      const open = await db.select().from(tasks).where(and(eq(tasks.dealId, deal.id), eq(tasks.workflowState, wf!.state), eq(tasks.status, "open"), eq(tasks.required, true)));
+      for (const t of open) {
+        // The textiles borrower's own admin completes its tasks.
+        const email = t.assigneeRole === "borrower_admin" && d.borrower.startsWith("Shakti") ? "owner@textiles.example.test" : ACTOR_BY_ROLE[t.assigneeRole];
+        if (email) await completeTask(await ctxOf(email), { taskId: t.id, note: "Sample data" });
+      }
+      await transitionDeal(rm, { dealId: deal.id, to });
+    }
+  }
+  return { deals: created };
+}
+
 async function main() {
   await seedReference();
   console.log(JSON.stringify({ level: "info", msg: "reference data seeded" }));
@@ -140,7 +200,8 @@ async function main() {
     return;
   }
   const r = await seedSynthetic(password);
-  console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r }));
+  const sample = await seedSampleDeals();
+  console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r, ...sample }));
 }
 
 if (process.argv[1]?.endsWith("seed.ts")) {

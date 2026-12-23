@@ -4,5 +4,5 @@
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
   "buildCommand": "cd ../.. && sh scripts/vercel-build.sh",
   "regions": ["iad1"],
-  "crons": [{ "path": "/api/cron/audit-verify-chain", "schedule": "30 20 * * *" }]
+  "crons": [{ "path": "/api/cron/daily", "schedule": "30 20 * * *" }]
 }

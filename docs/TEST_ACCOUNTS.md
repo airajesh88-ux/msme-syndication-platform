@@ -7,16 +7,16 @@ without one. Borrower users can also ask for an emailed one-time code.
 
 `scripts/role-walkthrough.ts` signs in as every account and opens every screen; run it after changes.
 
-| Account | Role | Lands on | Admin screens |
+| Account | Role | Lands on | Admin screens (Deals and Tasks are in the header for staff with those permissions) |
 |---|---|---|---|
-| admin@arranger.example.test | Platform admin | Staff workspace | All 11 |
-| admin2@arranger.example.test | Platform admin (second person for approvals) | Staff workspace | All 11 |
+| admin@arranger.example.test | Platform admin | Staff workspace | All 14 |
+| admin2@arranger.example.test | Platform admin (second person for approvals) | Staff workspace | All 14 |
 | risk@arranger.example.test | Risk and compliance (independent checker) | Staff workspace | All except Invitations |
 | auditor@arranger.example.test | Auditor (read only) | Staff workspace | All except Invitations, read only |
-| head@arranger.example.test | Credit head | Staff workspace | Configuration, Approvals (own proposals) |
+| head@arranger.example.test | Credit head | Staff workspace | Configuration, Approvals (own proposals), controls hub; can override a stage rule with a reason |
 | rm@arranger.example.test | Relationship manager | Staff workspace | Invitations (borrower companies only) |
 | support@arranger.example.test | Support | Staff workspace | Users, Organisations (view only) |
-| analyst@ / officer@ / committee@ / structuring@ / portfolio@ / finance@arranger.example.test | Credit, structuring, portfolio and finance staff | Staff workspace | None yet (their screens arrive in M3 onward) |
+| analyst@ / officer@ / committee@ / structuring@ / portfolio@ / finance@arranger.example.test | Credit, structuring, portfolio and finance staff | Staff workspace | Deals and Tasks; the credit officer also sees the controls hub and clears exceptions; finance sees Tasks only |
 | lender.admin@bank.example.test | Lender admin, Demo Bank | Lender portal | Team invitations for own bank |
 | lender.credit@bank.example.test | Lender credit, Demo Bank | Lender portal | None |
 | lender.admin@nbfc.example.test | Lender admin, Demo NBFC | Lender portal | Team invitations for own NBFC |
@@ -33,3 +33,10 @@ without one. Borrower users can also ask for an emailed one-time code.
 3. Separation of duties: as auditor, every screen opens but nothing can be changed.
 4. Lockout: five wrong passwords lock an account for 15 minutes and alert risk and compliance.
 5. Tenant isolation: a lender admin sees and invites only within their own bank.
+6. Deal workflow: as rm, open Deals and create a deal. The stage waits for its task; do it under
+   Tasks, then move the deal on. At "Qualified" the borrower (owner@castings) gets a task in its own
+   Tasks page. As head, approve a deal above ₹1 crore (the officer's limit refuses it).
+7. Deadlines: a task that misses its deadline moves to the manager's "Escalated to you" list; a
+   second miss raises an exception under Exceptions, which risk or the credit officer clears.
+8. Controls hub: as risk, record a failed test for ACC-01 under Control register; it raises an
+   exception, and the risk indicators update.

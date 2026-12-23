@@ -5,5 +5,5 @@ import { requireSession } from "@/lib/session";
 export default async function Page() {
   const s = await requireSession();
   if (s.principal.activeOrgType !== "platform") notFound();
-  return <PortalHome s={s} title="Staff workspace" upcoming={["Deal pipeline and task inbox (M3)", "CRM and referral partners (M4)", "Underwriting and memos (M8, M9)"]} />;
+  return <PortalHome s={s} title="Staff workspace" upcoming={["CRM and referral partners (M4)", "Underwriting and memos (M8, M9)"]} />;
 }

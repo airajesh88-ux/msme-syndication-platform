@@ -20,6 +20,9 @@ export const ADMIN_SECTIONS = [
   { key: "audit", href: "/admin/audit", label: "Audit log", any: ["audit.read"] },
   { key: "security", href: "/admin/security", label: "Security", any: ["security.view"] },
   { key: "health", href: "/admin/health", label: "System health", any: ["system.health.view"] },
+  { key: "controls", href: "/admin/controls", label: "Control register", any: ["control.view"] },
+  { key: "exceptions", href: "/admin/exceptions", label: "Exceptions", any: ["control.view"] },
+  { key: "kris", href: "/admin/kris", label: "Risk indicators", any: ["control.view"] },
   // Emails and texts the PoC would have sent (no real provider yet). They hold sign-in links and
   // codes, so only roles that can already reset a second factor may read them.
   { key: "outbox", href: "/admin/outbox", label: "Test email outbox", any: ["user.mfa.reset"] },

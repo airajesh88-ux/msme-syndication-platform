@@ -40,6 +40,9 @@ export const PERMISSIONS = {
   "credit.vote": { description: "Vote in credit committee", stepUp: true },
   "exception.clear": { description: "Clear control exceptions", stepUp: false },
   "control.manage": { description: "Manage control register and tests", stepUp: false },
+  "control.view": { description: "View the controls hub: controls, exceptions and risk indicators", stepUp: false },
+  "workflow.override": { description: "Move a deal on when a stage rule is not met, with a recorded reason", stepUp: true },
+  "task.assign": { description: "Add tasks to deals for staff, borrowers, lenders or agencies", stepUp: false },
   "matching.manage": { description: "Run matching, teasers and allocations", stepUp: false },
   "deal_room.manage": { description: "Manage deal rooms", stepUp: false },
   "monitoring.manage": { description: "Manage covenants and alerts", stepUp: false },
@@ -77,7 +80,7 @@ interface RoleDef {
 
 export const READ_ONLY_PERMISSIONS: Permission[] = [
   "admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify",
-  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view",
+  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view",
 ];
 
 /** Roles and their seeded permissions (SPEC 5.3). Changes after seeding go through maker and checker. */
@@ -86,20 +89,20 @@ export const ROLES = {
   platform_admin: {
     orgType: "platform", name: "Platform admin", description: "Users, organisations, technical settings", privileged: true,
     permissions: ["admin.access", "org.create", "org.update", "user.view", "user.invite", "user.deactivate", "user.force_signout", "user.mfa.reset",
-      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "audit.read",
+      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "control.view", "audit.read",
       "audit.verify", "security.view", "security.ip_allowlist.change", "system.health.view", "job.retry"],
   },
   relationship_manager: {
     orgType: "platform", name: "Relationship manager", description: "Leads, borrower contacts, deal creation, tasks", privileged: false,
-    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite"],
+    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign"],
   },
   credit_analyst: {
     orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
-    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view"],
+    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign"],
   },
   credit_officer: {
     orgType: "platform", name: "Credit officer", description: "Recommend and approve within delegated limit", privileged: true,
-    permissions: ["deal.view", "borrower.view", "memo.approve", "exception.clear", "task.view"],
+    permissions: ["deal.view", "borrower.view", "memo.approve", "exception.clear", "control.view", "task.view"],
   },
   credit_committee_member: {
     orgType: "platform", name: "Credit committee member", description: "Vote on committee deals", privileged: true,
@@ -107,15 +110,15 @@ export const ROLES = {
   },
   credit_head: {
     orgType: "platform", name: "Credit head", description: "Propose credit policy changes; approve within higher limit", privileged: true,
-    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "task.view"],
+    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "control.view", "workflow.override", "task.view", "task.assign"],
   },
   structuring_lead: {
     orgType: "platform", name: "Structuring lead", description: "Matching, teasers, deal room, allocations, term sheets", privileged: false,
-    permissions: ["deal.view", "borrower.view", "matching.manage", "deal_room.manage", "task.view"],
+    permissions: ["deal.view", "borrower.view", "matching.manage", "deal_room.manage", "task.view", "task.assign"],
   },
   portfolio_analyst: {
     orgType: "platform", name: "Portfolio analyst", description: "Monitoring, covenants, alerts, lender reports", privileged: false,
-    permissions: ["deal.view", "borrower.view", "monitoring.manage", "report.prepare", "report.release", "task.view"],
+    permissions: ["deal.view", "borrower.view", "monitoring.manage", "report.prepare", "report.release", "task.view", "task.assign"],
   },
   finance_ops: {
     orgType: "platform", name: "Finance operations", description: "Invoices, payouts as maker, reconciliations", privileged: true,
@@ -124,11 +127,11 @@ export const ROLES = {
   risk_compliance: {
     orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
     permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
-      "control.manage", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
+      "control.manage", "control.view", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
   },
   auditor: {
     orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,
-    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view"],
+    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view"],
   },
   support: {
     orgType: "platform", name: "Support", description: "Borrower and lender help; read-only view-as with a reason", privileged: false, readOnly: false,

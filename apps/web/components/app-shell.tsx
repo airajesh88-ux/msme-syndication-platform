@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ROLES } from "@msme/authz";
 import { visibleSections } from "@/lib/admin-sections";
+import { workspaceLinks } from "@/lib/workspace";
 import type { SessionState } from "@/lib/session";
 import { ACTIVE_ORG_COOKIE, homeFor } from "@/lib/session";
 import { SignOutButton } from "./sign-out-button";
@@ -28,6 +29,7 @@ export function AppShell({ s, children }: { s: Ok; children: React.ReactNode }) 
           <Link href={homeFor(s.principal.activeOrgType)} className="font-semibold text-blue-800">MSME Syndication</Link>
           <nav className="flex gap-3 text-sm">
             <Link href={homeFor(s.principal.activeOrgType)}>Home</Link>
+            {workspaceLinks(s.principal).map((l) => <Link key={l.key} href={l.href}>{l.label}</Link>)}
             {sections.length > 0 && <Link href={sections[0]!.href}>{adminLabel}</Link>}
             <Link href="/security">Security</Link>
           </nav>

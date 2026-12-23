@@ -1,0 +1,30 @@
+/** Control register seed, from the risk and control matrix (SPEC 9). Changes after seeding are tracked in the database. */
+export interface ControlDef {
+  code: string;
+  name: string;
+  objective: string;
+  ownerRole: string;
+  frequency: "continuous" | "daily" | "weekly" | "monthly" | "quarterly";
+  kind: "automated" | "manual";
+  status: "active" | "planned";
+  linkedJob?: string;
+  milestone?: string;
+}
+
+export const CONTROL_REGISTER: ControlDef[] = [
+  { code: "AUD-01", name: "Audit log hash chain verified", objective: "Detect any change to, or removal of, audit records", ownerRole: "risk_compliance", frequency: "daily", kind: "automated", status: "active", linkedJob: "audit.verify_chain" },
+  { code: "MC-01", name: "Maker and checker on controlled changes", objective: "No configuration, role or permission change takes effect without a second person", ownerRole: "risk_compliance", frequency: "continuous", kind: "automated", status: "active" },
+  { code: "SOD-01", name: "Segregation of duties enforced", objective: "Preparers, originators and makers cannot approve their own work", ownerRole: "risk_compliance", frequency: "continuous", kind: "automated", status: "active" },
+  { code: "MFA-01", name: "Step-up on sensitive actions", objective: "Sensitive actions need a second factor within the last 10 minutes", ownerRole: "risk_compliance", frequency: "continuous", kind: "automated", status: "active" },
+  { code: "WF-01", name: "Deal stage rules", objective: "A deal moves on only when its stage tasks are done, or with a recorded override", ownerRole: "credit_head", frequency: "continuous", kind: "automated", status: "active" },
+  { code: "SLA-01", name: "Task deadlines monitored", objective: "Missed deadlines escalate to a manager, and a second miss raises an exception", ownerRole: "risk_compliance", frequency: "daily", kind: "automated", status: "active", linkedJob: "workflow.sla_check" },
+  { code: "EXC-01", name: "Exception ageing", objective: "Overdue exceptions escalate until someone clears them", ownerRole: "risk_compliance", frequency: "daily", kind: "automated", status: "active", linkedJob: "controls.exception_ageing" },
+  { code: "KRI-01", name: "Key risk indicators measured", objective: "Indicators are measured against thresholds and red readings raise an exception", ownerRole: "risk_compliance", frequency: "daily", kind: "automated", status: "active", linkedJob: "controls.kri_snapshot" },
+  { code: "ACC-01", name: "Quarterly access review", objective: "Every user's roles are reviewed and confirmed by their manager", ownerRole: "risk_compliance", frequency: "quarterly", kind: "manual", status: "active" },
+  { code: "WF-02", name: "Monthly review of stage-rule overrides", objective: "Every override is reviewed by someone who did not make it", ownerRole: "risk_compliance", frequency: "monthly", kind: "manual", status: "active" },
+  { code: "REC-01", name: "Deals against mandates against deal register", objective: "Every deal has a mandate and appears in the register", ownerRole: "finance_ops", frequency: "monthly", kind: "automated", status: "planned", milestone: "M11" },
+  { code: "REC-02", name: "Disbursements against invoices against receipts", objective: "Every disbursement is invoiced and every invoice is paid", ownerRole: "finance_ops", frequency: "weekly", kind: "automated", status: "planned", milestone: "M11" },
+  { code: "REC-03", name: "Referral payouts against disbursed deals and tax deducted", objective: "Partners are paid only for disbursed deals, with tax deducted", ownerRole: "finance_ops", frequency: "monthly", kind: "automated", status: "planned", milestone: "M11" },
+  { code: "DOC-01", name: "Document integrity", objective: "Files are hashed and scanned before anyone opens them; signed records are write-once", ownerRole: "risk_compliance", frequency: "continuous", kind: "automated", status: "planned", milestone: "M5" },
+  { code: "CON-01", name: "Consent before data pulls", objective: "No data is pulled without a current consent", ownerRole: "risk_compliance", frequency: "continuous", kind: "automated", status: "planned", milestone: "M5" },
+];

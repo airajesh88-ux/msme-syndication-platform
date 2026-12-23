@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PERMISSIONS, ROLES, rolesInActiveOrg, type Permission } from "@msme/authz";
 import { visibleSections } from "@/lib/admin-sections";
+import { workspaceLinks } from "@/lib/workspace";
 import type { SessionState } from "@/lib/session";
 import { AppShell } from "./app-shell";
 import { Card } from "./ui";
@@ -13,7 +14,7 @@ export function PortalHome({ s, title, upcoming }: { s: Ok; title: string; upcom
   const described = perms
     .map((p) => PERMISSIONS[p]?.description ?? p)
     .sort((a, b) => a.localeCompare(b));
-  const tools = [...visibleSections(s.principal), { key: "security", href: "/security", label: "Your sign-in and security settings" }];
+  const tools = [...workspaceLinks(s.principal), ...visibleSections(s.principal), { key: "security", href: "/security", label: "Your sign-in and security settings" }];
   return (
     <AppShell s={s}>
       <h1>{title}</h1>

@@ -257,7 +257,7 @@ export const jobRuns = pgTable(
   (t) => [index("job_runs_job_idx").on(t.job, t.startedAt)],
 );
 
-/** Controls hub exceptions (full module in M3; M1 job raises audit chain breaks here). */
+/** Controls hub exceptions (SPEC 9): ageing, owner, escalation, no self-clear. */
 export const exceptions = pgTable(
   "exceptions",
   {
@@ -272,9 +272,21 @@ export const exceptions = pgTable(
     raisedAt: timestamp("raised_at", { withTimezone: true }).notNull().defaultNow(),
     clearedBy: uuid("cleared_by"),
     clearedAt: timestamp("cleared_at", { withTimezone: true }),
+    // Controls hub (M3)
+    title: text("title"),
+    controlCode: text("control_code"),
+    ownerRole: text("owner_role"),
+    assignedTo: uuid("assigned_to"),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    escalationLevel: integer("escalation_level").notNull().default(0),
+    lastEscalatedAt: timestamp("last_escalated_at", { withTimezone: true }),
+    clearNote: text("clear_note"),
+    /** One open exception per cause: the same check failing again does not pile up duplicates. */
+    dedupeKey: text("dedupe_key"),
   },
   (t) => [
     index("exceptions_status_idx").on(t.status),
+    uniqueIndex("exceptions_open_dedupe").on(t.dedupeKey).where(sql`${t.status} = 'open' and ${t.dedupeKey} is not null`),
     check("exceptions_no_self_clear", sql`${t.clearedBy} is null or ${t.raisedBy} is null or ${t.clearedBy} <> ${t.raisedBy}`),
   ],
 );
