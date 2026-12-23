@@ -51,7 +51,9 @@ test("invitations: send, see in the list, withdraw", async ({ page }) => {
   await f.locator("select[name=\"roleKey\"]").selectOption("borrower_finance");
   await f.getByRole("button", { name: "Send invitation" }).click();
   await ok(page, "Invitation sent");
-  await page.reload();
+  await page.goto("/admin/outbox");
+  await expect(page.getByRole("row").filter({ hasText: email })).toBeVisible();
+  await page.goto("/admin/invitations");
   const row = page.getByRole("row").filter({ hasText: email });
   await expect(row.getByText("Open")).toBeVisible();
   await row.getByRole("button", { name: "Withdraw" }).click();
@@ -142,7 +144,8 @@ test("credit policy: credit head proposes, risk approves", async ({ browser }) =
   const card = r.getByTestId("change-request").filter({ hasText: "E2E: re-propose current limits" });
   await card.getByPlaceholder("Checker comment").fill("Approved in test");
   await card.getByRole("button", { name: "Approve" }).click();
-  await ok(r, "Approved and applied");
+  // The request leaves the waiting list and shows as approved under Decided.
+  await expect(r.getByRole("row").filter({ hasText: "Approved in test" }).getByText("approved")).toBeVisible({ timeout: 15_000 });
 });
 
 test("auditor: reads everything, verifies the chain, sees no change controls", async ({ page }) => {
