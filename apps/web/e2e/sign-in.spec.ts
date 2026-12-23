@@ -21,7 +21,7 @@ test("staff: password, forced authenticator enrolment, then code at every sign-i
 test("lockout after five wrong passwords", async ({ page }) => {
   for (let i = 0; i < 5; i++) await signInPassword(page, "portfolio@arranger.example.test", "wrong-password-xyz");
   await signInPassword(page, "portfolio@arranger.example.test", PW);
-  await expect(page.getByRole("alert")).toContainText(/locked/i);
+  await expect(page.getByRole("alert").filter({ hasText: /locked/i })).toBeVisible();
   await db.query("update auth_user set locked_until = null, failed_sign_in_count = 0 where email = 'portfolio@arranger.example.test'");
 });
 
