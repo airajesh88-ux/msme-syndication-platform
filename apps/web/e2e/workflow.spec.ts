@@ -23,9 +23,9 @@ const dealName = `E2E deal ${Date.now()} (synthetic)`;
 test("RM creates a deal; the stage waits for its task; the RM does it from Tasks and moves the deal on", async ({ page }) => {
   await signInFresh(page, "rm@arranger.example.test");
   await page.goto("/staff/deals");
-  await page.getByLabel("Deal name").fill(dealName);
-  await page.getByLabel("Borrower").selectOption({ label: "Precision Castings Pvt Ltd (synthetic)" });
-  await page.getByLabel("Amount (₹, whole rupees)").fill("25000000");
+  await page.locator("input[name=\"name\"]").fill(dealName);
+  await page.locator("select[name=\"borrowerOrgId\"]").selectOption({ label: "Precision Castings Pvt Ltd (synthetic)" });
+  await page.locator("input[name=\"amountRupees\"]").fill("25000000");
   await page.getByRole("button", { name: "Create deal" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(dealName);
   dealCode = (await page.getByRole("heading", { level: 1 }).innerText()).split(" · ")[0]!.trim();
