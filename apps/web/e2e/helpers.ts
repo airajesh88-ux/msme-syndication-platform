@@ -34,7 +34,7 @@ export async function enrolTotp(page: Page, password = PW) {
   await page.getByLabel("Confirm your password").fill(password);
   await page.getByRole("button", { name: "Set up an authenticator app" }).click();
   const secret = (await page.getByTestId("totp-secret").textContent())!.trim();
-  await page.getByLabel("Enter the 6-digit code from the app").fill(totp(secret));
+  await page.getByLabel("Enter the 6-digit code from the app").fill(await freshTotp(secret));
   await page.getByRole("button", { name: "Confirm and finish" }).click();
   return secret;
 }
@@ -46,4 +46,16 @@ export async function latestMail(to: string) {
 
 export async function ageSession(email: string, column: "updated_at" | "created_at" | "mfa_verified_at", minutes: number) {
   await db.query(`update auth_session set ${column} = now() - ($2 || ' minutes')::interval where user_id = (select id from auth_user where email = $1)`, [email, String(minutes)]);
+}
+
+const lastUsed = new Map<string, number>();
+/** Authenticator codes are single use, so wait for a new 30-second window when needed. */
+export async function freshTotp(secret: string) {
+  let step = Math.floor(Date.now() / 30000);
+  if (lastUsed.get(secret) === step) {
+    await new Promise((r) => setTimeout(r, 30000 - (Date.now() % 30000) + 500));
+    step = Math.floor(Date.now() / 30000);
+  }
+  lastUsed.set(secret, step);
+  return totp(secret);
 }

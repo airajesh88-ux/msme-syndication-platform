@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ageSession, db, enrolTotp, latestMail, PW, signInPassword, totp } from "./helpers";
+import { ageSession, db, enrolTotp, freshTotp, latestMail, PW, signInPassword } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
+test.setTimeout(90_000);
 const secrets: Record<string, string> = {};
 const assignForm = (page: Page) => page.locator("form").filter({ has: page.getByRole("button", { name: "Assign role" }) });
 
@@ -12,7 +13,7 @@ test("staff: password, forced authenticator enrolment, then code at every sign-i
   await page.getByRole("button", { name: "Sign out" }).click();
   await signInPassword(page, "admin@arranger.example.test");
   await expect(page).toHaveURL(/\/sign-in\/two-factor/);
-  await page.getByLabel("Authenticator code").fill(totp(secrets.admin));
+  await page.getByLabel("Authenticator code").fill(await freshTotp(secrets.admin!));
   await page.getByRole("button", { name: "Verify" }).click();
   await expect(page).toHaveURL(/\/staff/);
   await page.goto("/admin");
@@ -28,7 +29,7 @@ test("lockout after five wrong passwords", async ({ page }) => {
 
 test("idle session expiry signs the user out", async ({ page }) => {
   await signInPassword(page, "admin@arranger.example.test");
-  await page.getByLabel("Authenticator code").fill(totp(secrets.admin!));
+  await page.getByLabel("Authenticator code").fill(await freshTotp(secrets.admin!));
   await page.getByRole("button", { name: "Verify" }).click();
   await expect(page).toHaveURL(/\/staff/);
   await ageSession("admin@arranger.example.test", "updated_at", 16);
@@ -38,8 +39,9 @@ test("idle session expiry signs the user out", async ({ page }) => {
 
 test("step-up is required for a role change after 10 minutes", async ({ page }) => {
   await signInPassword(page, "admin@arranger.example.test");
-  await page.getByLabel("Authenticator code").fill(totp(secrets.admin!));
+  await page.getByLabel("Authenticator code").fill(await freshTotp(secrets.admin!));
   await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page).toHaveURL(/\/staff/);
   await ageSession("admin@arranger.example.test", "mfa_verified_at", 11);
   const u = await db.query("select id from auth_user where email = 'rm@arranger.example.test'");
   await page.goto(`/admin/users/${u.rows[0].id}`);
@@ -49,7 +51,7 @@ test("step-up is required for a role change after 10 minutes", async ({ page }) 
   await form.getByRole("button", { name: "Assign role" }).click();
   await page.getByRole("link", { name: "Confirm with your second factor" }).click();
   await expect(page).toHaveURL(/\/step-up/);
-  await page.getByLabel("Authenticator code").fill(totp(secrets.admin!, Date.now() + 30_000));
+  await page.getByLabel("Authenticator code").fill(await freshTotp(secrets.admin!));
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page).toHaveURL(/\/admin\/users\//);
   form = assignForm(page);
@@ -61,7 +63,7 @@ test("step-up is required for a role change after 10 minutes", async ({ page }) 
 
 test("lender invitation: accept, set password, enrol second factor", async ({ page }) => {
   await signInPassword(page, "admin@arranger.example.test");
-  await page.getByLabel("Authenticator code").fill(totp(secrets.admin!, Date.now() + 60_000));
+  await page.getByLabel("Authenticator code").fill(await freshTotp(secrets.admin!));
   await page.getByRole("button", { name: "Verify" }).click();
   await page.goto("/admin/users");
   const invite = page.locator("form").filter({ has: page.getByRole("button", { name: "Send invitation" }) });
@@ -101,7 +103,7 @@ test("borrower user signs in with an emailed one-time code", async ({ page }) =>
 test("maker and checker: a privileged role needs a second admin", async ({ browser }) => {
   const maker = await (await browser.newContext()).newPage();
   await signInPassword(maker, "admin@arranger.example.test");
-  await maker.getByLabel("Authenticator code").fill(totp(secrets.admin!, Date.now() + 90_000));
+  await maker.getByLabel("Authenticator code").fill(await freshTotp(secrets.admin!));
   await maker.getByRole("button", { name: "Verify" }).click();
   const u = await db.query("select id from auth_user where email = 'analyst@arranger.example.test'");
   await maker.goto(`/admin/users/${u.rows[0].id}`);
