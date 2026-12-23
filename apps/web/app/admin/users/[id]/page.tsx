@@ -46,7 +46,7 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
             <ActionForm action={assignRoleAction} submit="Assign role">
               <input type="hidden" name="userId" value={user.id} />
               <Field label="Organisation">
-                <select name="orgId" className={inputCls}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+                <select name="orgId" className={inputCls} defaultValue={memberships.find((m) => m.status === "active")?.orgId}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
               </Field>
               <Field label="Role" hint="Privileged roles need a second person to approve.">
                 <select name="roleKey" className={inputCls}>

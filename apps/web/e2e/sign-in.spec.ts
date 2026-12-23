@@ -46,6 +46,7 @@ test("step-up is required for a role change after 10 minutes", async ({ page }) 
   const u = await db.query("select id from auth_user where email = 'rm@arranger.example.test'");
   await page.goto(`/admin/users/${u.rows[0].id}`);
   let form = assignForm(page);
+  await form.locator('select[name="orgId"]').selectOption({ label: "Arranger Platform (demo)" });
   await form.locator('select[name="roleKey"]').selectOption("support");
   await form.locator('input[name="reason"]').fill("Needs read-only help desk access");
   await form.getByRole("button", { name: "Assign role" }).click();
@@ -55,6 +56,7 @@ test("step-up is required for a role change after 10 minutes", async ({ page }) 
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page).toHaveURL(/\/admin\/users\//);
   form = assignForm(page);
+  await form.locator('select[name="orgId"]').selectOption({ label: "Arranger Platform (demo)" });
   await form.locator('select[name="roleKey"]').selectOption("support");
   await form.locator('input[name="reason"]').fill("Needs read-only help desk access");
   await form.getByRole("button", { name: "Assign role" }).click();
@@ -108,6 +110,7 @@ test("maker and checker: a privileged role needs a second admin", async ({ brows
   const u = await db.query("select id from auth_user where email = 'analyst@arranger.example.test'");
   await maker.goto(`/admin/users/${u.rows[0].id}`);
   const mform = assignForm(maker);
+  await mform.locator('select[name="orgId"]').selectOption({ label: "Arranger Platform (demo)" });
   await mform.locator('select[name="roleKey"]').selectOption("credit_officer");
   await mform.locator('input[name="limitRupees"]').fill("5000000");
   await mform.locator('input[name="reason"]').fill("Promoted to credit officer");
