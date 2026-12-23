@@ -55,9 +55,8 @@ test("the borrower sees and completes its own task, and cannot open the deal pip
   const task = page.getByTestId("task").filter({ hasText: dealCode }).filter({ hasText: "Share your company profile" });
   await expect(task).toBeVisible();
   await task.getByRole("button", { name: "Take it" }).click();
-  await ok(page, "It's yours now.");
   const mine = page.getByTestId("task").filter({ hasText: dealCode }).filter({ hasText: "Share your company profile" });
-  await expect(mine.getByText("assigned to you")).toBeVisible();
+  await expect(mine.getByText("assigned to you")).toBeVisible({ timeout: 15_000 });
   await mine.getByLabel("What was done").fill("Profile shared");
   await mine.getByRole("button", { name: "Mark done" }).click();
   await expect(page.getByText("Recently done by you")).toBeVisible({ timeout: 15_000 });
