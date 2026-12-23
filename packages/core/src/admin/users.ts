@@ -139,7 +139,7 @@ export async function revokeInvitation(ctx: RequestContext, invitationId: string
       return { orgId: inv.orgId };
     },
     async (tx) => {
-      const [inv] = await tx.update(invitations).set({ revokedAt: new Date(), updatedBy: ctx.principal.userId, updatedAt: new Date() }).where(and(eq(invitations.id, invitationId), isNull(invitations.acceptedAt))).returning();
+      const [inv] = await tx.update(invitations).set({ revokedAt: new Date(), updatedBy: ctx.principal.userId, updatedAt: new Date() }).where(and(eq(invitations.id, invitationId), isNull(invitations.acceptedAt), isNull(invitations.revokedAt))).returning();
       if (!inv) throw new DomainError("NOT_PENDING", "Invitation already used or revoked");
       await writeAudit(tx, actorOf(ctx), { action: "invitation.revoked", entityType: "invitation", entityId: invitationId });
       return inv;

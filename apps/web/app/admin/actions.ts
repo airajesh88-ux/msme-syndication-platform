@@ -115,7 +115,10 @@ export async function configAction(_: unknown, fd: FormData) {
     } catch {
       throw new (await import("@msme/core")).DomainError("INVALID_JSON", "The value must be valid JSON");
     }
-    return proposeConfigChange(ctx, { key: str(fd, "key"), value, effectiveFrom: str(fd, "effectiveFrom") || new Date().toISOString(), reason: str(fd, "reason") });
+    // The date box has no time zone; read it as India time, matching how dates are shown.
+    const raw = str(fd, "effectiveFrom");
+    const effectiveFrom = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw) ? `${raw}:00+05:30` : raw || new Date().toISOString();
+    return proposeConfigChange(ctx, { key: str(fd, "key"), value, effectiveFrom, reason: str(fd, "reason") });
   }, "New version proposed; a checker must approve it").then(done("/admin/config"));
 }
 

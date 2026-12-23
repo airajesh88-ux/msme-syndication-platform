@@ -20,7 +20,8 @@ function where(f: z.infer<typeof auditFilterSchema>) {
     f.actorUserId ? eq(auditEvents.actorUserId, f.actorUserId) : undefined,
     f.entityType ? eq(auditEvents.entityType, f.entityType) : undefined,
     f.entityId ? eq(auditEvents.entityId, f.entityId) : undefined,
-    f.action ? ilike(auditEvents.action, `${f.action.replace(/[%_]/g, "")}%`) : undefined,
+    // Escape LIKE wildcards rather than strip them, since action names contain underscores (auth.sign_in).
+    f.action ? ilike(auditEvents.action, `${f.action.replace(/[\\%_]/g, (c) => `\\${c}`)}%`) : undefined,
     f.from ? gte(auditEvents.occurredAt, f.from) : undefined,
     f.to ? lte(auditEvents.occurredAt, f.to) : undefined,
     f.beforeSeq ? lt(auditEvents.seq, f.beforeSeq) : undefined,
@@ -43,7 +44,7 @@ export async function verifyChainNow(ctx: RequestContext) {
 const csvCell = (v: unknown) => {
   const s = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
   // Neutralise spreadsheet formula injection and quote.
-  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
   return `"${safe.replace(/"/g, '""')}"`;
 };
 

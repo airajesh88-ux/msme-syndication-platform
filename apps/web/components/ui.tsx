@@ -69,7 +69,8 @@ export function AuthShell({ title, children, subtitle }: { title: string; subtit
 
 export function fmtDate(d: Date | string | null | undefined) {
   if (!d) return "—";
-  return new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
+  // The platform runs on India time; say so, since readers may be elsewhere.
+  return `${new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST`;
 }
 
 export function fmtPaise(p: bigint | string | null | undefined) {

@@ -43,7 +43,7 @@ export default async function ConfigPage() {
               <ActionForm action={configAction} submit="Propose version" className="mt-2 space-y-2">
                 <input type="hidden" name="key" value={i.key} />
                 <Field label="Value (JSON)"><textarea name="value" rows={6} defaultValue={JSON.stringify(i.effective?.value, null, 2)} className={`${inputCls} font-mono`} /></Field>
-                <Field label="Effective from"><input name="effectiveFrom" type="datetime-local" className={inputCls} /></Field>
+                <Field label="Effective from (India time)" hint="Leave empty to apply as soon as it is approved."><input name="effectiveFrom" type="datetime-local" className={inputCls} /></Field>
                 <Field label="Reason"><input name="reason" required minLength={5} className={inputCls} /></Field>
               </ActionForm>
             </details>

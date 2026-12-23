@@ -1,4 +1,4 @@
-import { can } from "@msme/authz";
+import { hasPermissionInActiveOrg } from "@msme/authz";
 import { getRoleMatrix } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, inputCls } from "@/components/ui";
@@ -34,7 +34,7 @@ export default async function RolesPage() {
         </div>
         <p className="mt-2 text-xs text-slate-500">★ needs a fresh second-factor check. Segregation-of-duties rules apply on top of this matrix.</p>
       </Card>
-      {can(s.principal, "role.matrix.view") && (
+      {hasPermissionInActiveOrg(s.principal, "role.matrix.change") && (
         <Card title="Propose a change">
           <ActionForm action={roleMatrixAction} submit="Propose change" className="grid gap-3 md:grid-cols-2">
             <Field label="Role">

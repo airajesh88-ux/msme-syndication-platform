@@ -8,6 +8,8 @@ import { addAllowlistAction, removeAllowlistAction, revokeSessionAction } from "
 export default async function SecurityAdmin() {
   const s = await requireSection("security");
   const o = await securityOverview(s.ctx);
+  const canAllowlist = hasPermissionInActiveOrg(s.principal, "security.ip_allowlist.change");
+  const canRevoke = hasPermissionInActiveOrg(s.principal, "user.force_signout");
   return (
     <>
       <h1>Security</h1>
@@ -31,10 +33,12 @@ export default async function SecurityAdmin() {
               </li>
             ))}
           </ul>
-          <ActionForm action={addAllowlistAction} submit="Add range" submitClassName={btnSecondaryCls} className="flex flex-wrap gap-2">
-            <input name="cidr" placeholder="203.0.113.0/24" required className={inputCls} />
-            <input name="note" placeholder="Office network" required className={inputCls} />
-          </ActionForm>
+          {canAllowlist && (
+            <ActionForm action={addAllowlistAction} submit="Add range" submitClassName={btnSecondaryCls} className="flex flex-wrap gap-2">
+              <input name="cidr" placeholder="203.0.113.0/24" required className={inputCls} />
+              <input name="note" placeholder="Office network" required className={inputCls} />
+            </ActionForm>
+          )}
         </Card>
       </div>
       <Card title="Failed sign-ins and step-up failures">
@@ -50,7 +54,7 @@ export default async function SecurityAdmin() {
             {o.sessions.map((x) => (
               <tr key={x.id}>
                 <td>{x.email}</td><td>{fmtDate(x.createdAt)}</td><td>{fmtDate(x.updatedAt)}</td><td>{x.mfaVerifiedAt ? fmtDate(x.mfaVerifiedAt) : <Badge tone="amber">not checked</Badge>}</td><td>{x.ip ?? "—"}</td>
-                <td>{x.id !== s.sessionId && <ActionForm action={revokeSessionAction} submit="Revoke" submitClassName="text-xs text-red-700 underline"><input type="hidden" name="id" value={x.id} /></ActionForm>}</td>
+                <td>{canRevoke && x.id !== s.sessionId && <ActionForm action={revokeSessionAction} submit="Revoke" submitClassName="text-xs text-red-700 underline"><input type="hidden" name="id" value={x.id} /></ActionForm>}</td>
               </tr>
             ))}
           </tbody>

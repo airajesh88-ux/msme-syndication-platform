@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { closeDb, memberships, organizations, withTenant } from "@msme/db";
+import { closeDb, getDb, memberships, organizations, withTenant } from "@msme/db";
 import { dbError, orgId, userId } from "./helpers";
 
 afterAll(() => closeDb());
@@ -44,7 +44,9 @@ describe("row-level security (M0 acceptance)", () => {
     const platform = await orgId("Arranger Platform (demo)");
     const admin = await userId("admin@arranger.example.test");
     const orgs = await withTenant({ userId: admin, orgId: platform, platform: true }, (tx) => tx.select().from(organizations));
-    expect(orgs.length).toBe(7);
+    const all = await getDb().select().from(organizations);
+    expect(orgs.length).toBe(all.length);
+    expect(orgs.length).toBeGreaterThanOrEqual(7);
   });
 
   it("the app role cannot insert into, update or delete the audit log directly", async () => {

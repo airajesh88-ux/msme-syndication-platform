@@ -1,3 +1,4 @@
+import { CHECKER_PERMISSION, hasPermissionInActiveOrg } from "@msme/authz";
 import { listChangeRequests } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnSecondaryCls, Card, fmtDate, inputCls } from "@/components/ui";
@@ -31,6 +32,8 @@ export default async function ApprovalsPage() {
                 <ActionForm action={cancelAction} submit="Cancel my request" submitClassName={`${btnSecondaryCls} mt-2`}>
                   <input type="hidden" name="id" value={r.id} />
                 </ActionForm>
+              ) : !CHECKER_PERMISSION[r.type] || !hasPermissionInActiveOrg(s.principal, CHECKER_PERMISSION[r.type]!) ? (
+                <p className="mt-2 text-sm text-slate-600">Waiting for someone who can approve this kind of change.</p>
               ) : (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <ActionForm action={approveAction} submit="Approve" className="flex gap-2">

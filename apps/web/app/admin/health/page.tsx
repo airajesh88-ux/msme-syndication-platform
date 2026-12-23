@@ -1,3 +1,4 @@
+import { hasPermissionInActiveOrg } from "@msme/authz";
 import { systemHealth } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnSecondaryCls, Card, fmtDate } from "@/components/ui";
@@ -7,6 +8,7 @@ import { retryJobAction, runJobAction } from "../actions";
 export default async function HealthPage() {
   const s = await requireSection("health");
   const h = await systemHealth(s.ctx);
+  const canRun = hasPermissionInActiveOrg(s.principal, "job.retry");
   return (
     <>
       <h1>System health</h1>
@@ -27,7 +29,7 @@ export default async function HealthPage() {
                 <td><code>{j.name}</code><div className="text-xs text-slate-500">{j.description}</div></td>
                 <td>{fmtDate(j.last?.startedAt)}</td>
                 <td>{j.last ? <Badge tone={j.last.status === "succeeded" ? "green" : j.last.status === "failed" ? "red" : "amber"}>{j.last.status}</Badge> : "—"}</td>
-                <td><ActionForm action={runJobAction} submit="Run now" submitClassName={btnSecondaryCls}><input type="hidden" name="job" value={j.name} /></ActionForm></td>
+                <td>{canRun && <ActionForm action={runJobAction} submit="Run now" submitClassName={btnSecondaryCls}><input type="hidden" name="job" value={j.name} /></ActionForm>}</td>
               </tr>
             ))}
           </tbody>
@@ -36,7 +38,7 @@ export default async function HealthPage() {
       <Card title={`Failed runs (${h.failed.length})`}>
         <table className="text-xs">
           <thead><tr><th>Job</th><th>When</th><th>Error</th><th /></tr></thead>
-          <tbody>{h.failed.map((r) => <tr key={r.id}><td>{r.job}</td><td>{fmtDate(r.startedAt)}</td><td>{r.error}</td><td><ActionForm action={retryJobAction} submit="Retry" submitClassName={btnSecondaryCls}><input type="hidden" name="runId" value={r.id} /></ActionForm></td></tr>)}</tbody>
+          <tbody>{h.failed.map((r) => <tr key={r.id}><td>{r.job}</td><td>{fmtDate(r.startedAt)}</td><td>{r.error}</td><td>{canRun && <ActionForm action={retryJobAction} submit="Retry" submitClassName={btnSecondaryCls}><input type="hidden" name="runId" value={r.id} /></ActionForm>}</td></tr>)}</tbody>
         </table>
       </Card>
       <Card title={`Open exceptions (${h.openExceptions.length})`}>

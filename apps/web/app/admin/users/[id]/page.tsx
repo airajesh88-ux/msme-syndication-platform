@@ -1,4 +1,4 @@
-import { ROLES, can } from "@msme/authz";
+import { ROLES, hasPermissionInActiveOrg } from "@msme/authz";
 import { getUserDetail, listOrgs } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
@@ -10,6 +10,8 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const [{ user, memberships, sessions }, orgs] = await Promise.all([getUserDetail(s.ctx, id), listOrgs(s.ctx)]);
   const self = user.id === s.user.id;
+  const may = (perm: Parameters<typeof hasPermissionInActiveOrg>[1]) => !self && hasPermissionInActiveOrg(s.principal, perm);
+  const anyControl = may("user.force_signout") || may("user.deactivate") || may("user.mfa.reset");
   return (
     <>
       <h1>{user.name}</h1>
@@ -27,7 +29,7 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
                 <td>{m.status === "active" ? <Badge tone="green">Active</Badge> : <Badge>Removed</Badge>}</td>
                 <td>{fmtDate(m.createdAt)}</td>
                 <td>
-                  {m.status === "active" && can(s.principal, "user.role.assign", { targetUserId: user.id }) && (
+                  {m.status === "active" && may("user.role.assign") && (
                     <ActionForm action={revokeRoleAction} submit="Remove" submitClassName={btnSecondaryCls} className="flex gap-2">
                       <input type="hidden" name="membershipId" value={m.id} />
                       <input type="hidden" name="userId" value={user.id} />
@@ -40,9 +42,9 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
           </tbody>
         </table>
       </Card>
-      {!self && (
+      {(may("user.role.assign") || anyControl) && (
         <div className="grid gap-4 md:grid-cols-2">
-          <Card title="Assign a role">
+          {may("user.role.assign") && <Card title="Assign a role">
             <ActionForm action={assignRoleAction} submit="Assign role">
               <input type="hidden" name="userId" value={user.id} />
               <Field label="Organisation">
@@ -56,23 +58,23 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
               <Field label="Credit approval limit in rupees (credit roles only)"><input name="limitRupees" type="number" min="0" className={inputCls} /></Field>
               <Field label="Reason"><input name="reason" required minLength={5} className={inputCls} /></Field>
             </ActionForm>
-          </Card>
-          <Card title="Account controls">
+          </Card>}
+          {anyControl && <Card title="Account controls">
             <div className="space-y-4">
-              <ActionForm action={forceSignOutAction} submit="Sign out of every session" submitClassName={btnSecondaryCls}>
+              {may("user.force_signout") && <ActionForm action={forceSignOutAction} submit="Sign out of every session" submitClassName={btnSecondaryCls}>
                 <input type="hidden" name="userId" value={user.id} />
-              </ActionForm>
-              <ActionForm action={userStatusAction} submit={user.status === "active" ? "Deactivate user" : "Reactivate user"} submitClassName={user.status === "active" ? btnDangerCls : btnSecondaryCls}>
+              </ActionForm>}
+              {may("user.deactivate") && <ActionForm action={userStatusAction} submit={user.status === "active" ? "Deactivate user" : "Reactivate user"} submitClassName={user.status === "active" ? btnDangerCls : btnSecondaryCls}>
                 <input type="hidden" name="userId" value={user.id} />
                 <input type="hidden" name="status" value={user.status === "active" ? "deactivated" : "active"} />
                 <Field label="Reason"><input name="reason" required minLength={5} className={inputCls} /></Field>
-              </ActionForm>
-              <ActionForm action={resetMfaAction} submit="Reset second factor" submitClassName={btnDangerCls} confirm="Reset this user's second factor? They will have to enrol again.">
+              </ActionForm>}
+              {may("user.mfa.reset") && <ActionForm action={resetMfaAction} submit="Reset second factor" submitClassName={btnDangerCls} confirm="Reset this user's second factor? They will have to enrol again.">
                 <input type="hidden" name="userId" value={user.id} />
                 <Field label="How you confirmed their identity" hint="For example: video call with photo ID matched to HR records."><input name="identityCheck" required minLength={10} className={inputCls} /></Field>
-              </ActionForm>
+              </ActionForm>}
             </div>
-          </Card>
+          </Card>}
         </div>
       )}
       <Card title="Active sessions">
