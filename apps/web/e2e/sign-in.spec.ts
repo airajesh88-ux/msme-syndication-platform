@@ -1,8 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { ageSession, db, enrolTotp, latestMail, PW, signInPassword, totp } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 const secrets: Record<string, string> = {};
+const assignForm = (page: Page) => page.locator("form").filter({ has: page.getByRole("button", { name: "Assign role" }) });
 
 test("staff: password, forced authenticator enrolment, then code at every sign-in", async ({ page }) => {
   await signInPassword(page, "admin@arranger.example.test");
@@ -42,15 +43,19 @@ test("step-up is required for a role change after 10 minutes", async ({ page }) 
   await ageSession("admin@arranger.example.test", "mfa_verified_at", 11);
   const u = await db.query("select id from auth_user where email = 'rm@arranger.example.test'");
   await page.goto(`/admin/users/${u.rows[0].id}`);
-  await page.getByLabel("Role", { exact: false }).first().selectOption("support");
-  await page.getByLabel("Reason").first().fill("Needs read-only help desk access");
-  await page.getByRole("button", { name: "Assign role" }).click();
+  let form = assignForm(page);
+  await form.locator('select[name="roleKey"]').selectOption("support");
+  await form.locator('input[name="reason"]').fill("Needs read-only help desk access");
+  await form.getByRole("button", { name: "Assign role" }).click();
   await page.getByRole("link", { name: "Confirm with your second factor" }).click();
   await expect(page).toHaveURL(/\/step-up/);
   await page.getByLabel("Authenticator code").fill(totp(secrets.admin!, Date.now() + 30_000));
   await page.getByRole("button", { name: "Confirm" }).click();
-  await page.getByLabel("Reason").first().fill("Needs read-only help desk access");
-  await page.getByRole("button", { name: "Assign role" }).click();
+  await expect(page).toHaveURL(/\/admin\/users\//);
+  form = assignForm(page);
+  await form.locator('select[name="roleKey"]').selectOption("support");
+  await form.locator('input[name="reason"]').fill("Needs read-only help desk access");
+  await form.getByRole("button", { name: "Assign role" }).click();
   await expect(page.getByText("Role assigned")).toBeVisible();
 });
 
@@ -59,11 +64,12 @@ test("lender invitation: accept, set password, enrol second factor", async ({ pa
   await page.getByLabel("Authenticator code").fill(totp(secrets.admin!, Date.now() + 60_000));
   await page.getByRole("button", { name: "Verify" }).click();
   await page.goto("/admin/users");
-  await page.getByLabel("Name").fill("E2E Lender Viewer");
-  await page.getByLabel("Email").fill("e2e.viewer@bank.example.test");
-  await page.getByLabel("Organisation").selectOption({ label: "Demo Bank Ltd (synthetic) (lender)" });
-  await page.getByLabel("Role", { exact: false }).selectOption("lender_viewer");
-  await page.getByRole("button", { name: "Send invitation" }).click();
+  const invite = page.locator("form").filter({ has: page.getByRole("button", { name: "Send invitation" }) });
+  await invite.locator('input[name="name"]').fill("E2E Lender Viewer");
+  await invite.locator('input[name="email"]').fill("e2e.viewer@bank.example.test");
+  await invite.locator('select[name="orgId"]').selectOption({ label: "Demo Bank Ltd (synthetic) (lender)" });
+  await invite.locator('select[name="roleKey"]').selectOption("lender_viewer");
+  await invite.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.getByText("Invitation sent")).toBeVisible();
   const token = (await latestMail("e2e.viewer@bank.example.test")).match(/\/invite\/([A-Za-z0-9_-]+)/)![1];
   await page.context().clearCookies();
@@ -99,10 +105,11 @@ test("maker and checker: a privileged role needs a second admin", async ({ brows
   await maker.getByRole("button", { name: "Verify" }).click();
   const u = await db.query("select id from auth_user where email = 'analyst@arranger.example.test'");
   await maker.goto(`/admin/users/${u.rows[0].id}`);
-  await maker.getByLabel("Role", { exact: false }).first().selectOption("credit_officer");
-  await maker.getByLabel("Credit approval limit in rupees (credit roles only)").fill("5000000");
-  await maker.getByLabel("Reason").first().fill("Promoted to credit officer");
-  await maker.getByRole("button", { name: "Assign role" }).click();
+  const mform = assignForm(maker);
+  await mform.locator('select[name="roleKey"]').selectOption("credit_officer");
+  await mform.locator('input[name="limitRupees"]').fill("5000000");
+  await mform.locator('input[name="reason"]').fill("Promoted to credit officer");
+  await mform.getByRole("button", { name: "Assign role" }).click();
   await expect(maker.getByText(/waiting for a second person/)).toBeVisible();
   await maker.goto("/admin/approvals");
   await expect(maker.getByRole("button", { name: "Cancel my request" })).toBeVisible();
