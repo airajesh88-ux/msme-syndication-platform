@@ -86,6 +86,10 @@ export const PERMISSIONS = {
   "mis.view": { description: "View management dashboards", stepUp: false },
   "disbursement.confirm": { description: "Confirm your organisation's disbursement on a deal", stepUp: true },
   "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
+  // Role review enhancements (docs/review/ENHANCEMENTS.md)
+  "task.reassign": { description: "Reassign tasks to a named person, or hand all of one person's tasks to another", stepUp: false },
+  "deal.reassign": { description: "Change a deal's relationship manager", stepUp: false },
+  "team.view": { description: "View the team's workload: open tasks per person and role", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -104,6 +108,7 @@ interface RoleDef {
 export const READ_ONLY_PERMISSIONS: Permission[] = [
   "admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify",
   "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view", "consent.view", "lender.view", "lender.profile.view", "mis.view",
+  "team.view",
 ];
 
 /** Roles and their seeded permissions (SPEC 5.3). Changes after seeding go through maker and checker. */
@@ -159,6 +164,26 @@ export const ROLES = {
   support: {
     orgType: "platform", name: "Support", description: "Borrower and lender help; read-only view-as with a reason", privileged: false, readOnly: false,
     permissions: ["view_as.start", "user.view", "deal.view", "borrower.view", "task.view"],
+  },
+  executive: {
+    orgType: "platform", name: "Executive", description: "CEO and COO: dashboards, risk indicators, exceptions and deals, read only; no audit log, no changes", privileged: false, readOnly: true,
+    permissions: ["deal.view", "control.view", "mis.view", "lender.view", "team.view", "task.view"],
+  },
+  operations_head: {
+    orgType: "platform", name: "Head of operations", description: "Team workload, task reassignment and hand-overs, deal owner changes", privileged: false,
+    permissions: ["deal.view", "borrower.view", "task.view", "task.assign", "task.reassign", "deal.reassign", "team.view", "control.view", "mis.view"],
+  },
+  sales_head: {
+    orgType: "platform", name: "Head of sales", description: "Every relationship manager's leads and pipeline, referral partners, deal owner changes", privileged: false,
+    permissions: ["lead.manage", "deal.view", "borrower.view", "task.view", "task.reassign", "deal.reassign", "team.view", "partner.manage", "mis.view", "lender.view"],
+  },
+  legal_counsel: {
+    orgType: "platform", name: "Legal counsel", description: "Signed documents and agreements, read only, for legal review", privileged: false, readOnly: true,
+    permissions: ["deal.view", "borrower.view", "lender.view", "consent.view", "task.view"],
+  },
+  inspector: {
+    orgType: "platform", name: "Inspector", description: "A regulator's or outside auditor's read-only access for a fixed period; every read of borrower data is logged", privileged: true, readOnly: true,
+    permissions: ["audit.read", "audit.verify", "deal.view", "borrower.view", "control.view", "consent.view", "lender.view", "mis.view"],
   },
   lender_admin: {
     orgType: "lender", name: "Lender admin", description: "Manages own lender organisation and profile", privileged: true,

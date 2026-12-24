@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { borrowerOnboarding, dealDocuments, DomainError, getDeal, listDealMandates, STATE_LABELS, taskTargets, type DealState } from "@msme/core";
+import { borrowerOnboarding, dealDocuments, DomainError, getDeal, listDealMandates, listRelationshipManagers, STATE_LABELS, taskTargets, type DealState } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { addTaskAction, pullAction, reviewDocAction, sendMandateAction, transitionAction } from "../actions";
+import { addTaskAction, changeOwnerAction, pullAction, reviewDocAction, sendMandateAction, transitionAction } from "../actions";
 import { docStatus } from "../../../borrower/documents/status";
 import { stateTone } from "../state-tone";
 
@@ -23,6 +23,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const canAssign = hasPermissionInActiveOrg(s.principal, "task.assign");
   const [targets, mandates] = await Promise.all([canAssign ? taskTargets(s.ctx, id) : Promise.resolve([]), listDealMandates(s.ctx, id)]);
   const canSendMandate = hasPermissionInActiveOrg(s.principal, "deal.create");
+  const canReassign = hasPermissionInActiveOrg(s.principal, "deal.reassign");
+  const rms = canReassign ? await listRelationshipManagers(s.ctx) : [];
   const ONBOARDING_ON = ["onboarding", "analysis", "diligence", "memo_draft", "in_approval", "approved", "outreach", "lender_review", "term_sheet_signed", "closing"];
   const showOnboarding = ONBOARDING_ON.includes(d.wf.state) && hasPermissionInActiveOrg(s.principal, "borrower.view");
   const showMemo = ["analysis", "diligence", "memo_draft", "in_approval", "approved", "outreach", "lender_review", "term_sheet_signed", "closing", "disbursed", "monitoring", "renewal_due", "declined"].includes(d.wf.state);
@@ -54,6 +56,16 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
             <div><dt className="text-slate-500">Owner</dt><dd>{d.owner}</dd></div>
             <div><dt className="text-slate-500">In this stage since</dt><dd>{fmtDate(d.wf.stateEnteredAt)}</dd></div>
           </dl>
+          {canReassign && (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer text-blue-700">Change relationship manager</summary>
+              <ActionForm action={changeOwnerAction} submit="Change" submitClassName={btnSecondaryCls} className="mt-2 grid gap-2 md:grid-cols-3">
+                <input type="hidden" name="dealId" value={d.deal.id} />
+                <Field label="New relationship manager"><select name="toUserId" className={inputCls} required>{rms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></Field>
+                <Field label="Reason"><input name="reason" className={inputCls} required minLength={5} /></Field>
+              </ActionForm>
+            </details>
+          )}
         </Card>
 
         <Card title="Move this deal">

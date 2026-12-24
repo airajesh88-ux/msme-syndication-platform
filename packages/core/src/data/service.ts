@@ -17,7 +17,7 @@ import { writeAudit } from "@msme/audit";
 import { adapterHealth, borrowerProfiles, consentEvents, crossChecks, dataPoints, dataPulls, deals, documents, documentVersions, integrationCalls, slaTimers, tasks, workflowInstances, type Tx } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
-import { act, actorOf, DomainError, logDenial, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, logDenial, logStaffAccess, read, type RequestContext } from "../context";
 import { raiseException } from "../controls/exceptions";
 import { getStorage } from "../documents/storage";
 import { activeConsentTx, CONSENT_PURPOSES, type ConsentPurpose } from "../onboarding/consents";
@@ -408,6 +408,7 @@ export const CHECK_LABELS: Record<string, string> = {
 /** Everything the data page shows: current figures with their source, history, latest cross-checks, source health. */
 export async function dealData(ctx: RequestContext, dealId: string) {
   return read(ctx, "deal.view", async (tx) => {
+    await logStaffAccess(tx, ctx, { dealId }, "deal.data");
     const d = await dealContext(tx, dealId);
     const points = await tx.select().from(dataPoints).where(eq(dataPoints.dealId, dealId)).orderBy(desc(dataPoints.fetchedAt));
     const pulls = await tx.select().from(dataPulls).where(eq(dataPulls.dealId, dealId)).orderBy(desc(dataPulls.occurredAt)).limit(30);

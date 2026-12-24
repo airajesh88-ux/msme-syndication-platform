@@ -3,7 +3,7 @@ import { z } from "zod";
 import { evaluate, AuthzError, type ResourceFacts } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
 import { authUser, deals, mandateLetters, organizations, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
-import { act, actorOf, DomainError, logDenial, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, logDenial, logStaffAccess, read, type RequestContext } from "../context";
 import { platformOrgId, workflowConfig } from "./config";
 import { checklistStatusTx } from "../documents/service";
 import { borrowerProfiles, persons } from "@msme/db";
@@ -154,7 +154,8 @@ async function factsFor(tx: Tx, deal: typeof deals.$inferSelect, wf: typeof work
     .where(and(eq(workflowTransitions.instanceId, wf.id), eq(workflowTransitions.toState, "in_approval")))
     .orderBy(desc(workflowTransitions.occurredAt))
     .limit(1);
-  return { amountPaise: deal.amountPaise, preparedBy: submitted?.actor ?? null, originatedBy: deal.ownerUserId };
+  // The originator is whoever created the deal; a later change of relationship manager does not move it.
+  return { amountPaise: deal.amountPaise, preparedBy: submitted?.actor ?? null, originatedBy: deal.createdBy ?? deal.ownerUserId };
 }
 
 async function openRequiredTasks(tx: Tx, dealId: string, state: string) {
@@ -166,6 +167,7 @@ async function openRequiredTasks(tx: Tx, dealId: string, state: string) {
 
 export async function getDeal(ctx: RequestContext, dealId: string) {
   return read(ctx, "deal.view", async (tx) => {
+    await logStaffAccess(tx, ctx, { dealId }, "deal.view");
     const { deal, wf } = await loadDealTx(tx, dealId);
     const [borrower] = await tx.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, deal.borrowerOrgId));
     const [ownerRow] = await tx.select({ name: authUser.name }).from(authUser).where(eq(authUser.id, deal.ownerUserId));
@@ -354,4 +356,30 @@ export async function onboardingGaps(tx: Tx, dealId: string, borrowerOrgId: stri
   if (keyPeople.length === 0) gaps.push("no promoters or directors listed");
   else if (keyPeople.some((p) => p.kyc !== "verified")) gaps.push("KYC not verified for every promoter and director");
   return gaps;
+}
+
+// ---- Change of relationship manager (role review OPS-2) ----
+
+const ownerSchema = z.object({ dealId: z.string().uuid(), toUserId: z.string().uuid(), reason: z.string().trim().min(5, "Give a reason of at least 5 characters").max(500) });
+
+/** Moves a deal to another relationship manager, with a reason. The originator (for SoD rule 2) does not change. */
+export async function changeDealOwner(ctx: RequestContext, raw: z.input<typeof ownerSchema>) {
+  const input = ownerSchema.parse(raw);
+  return act(ctx, "deal.reassign", {}, async (tx) => {
+    const [deal] = await tx.select().from(deals).where(eq(deals.id, input.dealId)).for("update");
+    if (!deal) throw new DomainError("NOT_FOUND", "Deal not found");
+    if (deal.ownerUserId === input.toUserId) throw new DomainError("INVALID", "That person already owns this deal");
+    const rm = await tx.execute(sql`select 1 from memberships m join organizations o on o.id = m.org_id join auth_user u on u.id = m.user_id where m.user_id = ${input.toUserId} and m.role_key in ('relationship_manager', 'sales_head') and m.status = 'active' and (m.expires_at is null or m.expires_at > now()) and o.type = 'platform' and u.status = 'active' limit 1`);
+    if (!rm.rows.length) throw new DomainError("WRONG_ROLE", "Choose an active relationship manager");
+    await tx.update(deals).set({ ownerUserId: input.toUserId, updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(deals.id, deal.id));
+    await writeAudit(tx, actorOf(ctx), { action: "deal.owner_changed", entityType: "deal", entityId: deal.id, before: { ownerUserId: deal.ownerUserId }, after: { ownerUserId: input.toUserId, reason: input.reason } });
+    return { ok: true };
+  });
+}
+
+/** Active relationship managers, for choosing a deal's new owner. */
+export async function listRelationshipManagers(ctx: RequestContext) {
+  return read(ctx, "deal.reassign", async (tx) =>
+    (await tx.execute(sql`select distinct u.id, u.name from memberships m join auth_user u on u.id = m.user_id join organizations o on o.id = m.org_id where m.role_key in ('relationship_manager', 'sales_head') and m.status = 'active' and (m.expires_at is null or m.expires_at > now()) and o.type = 'platform' and u.status = 'active' order by u.name`)).rows as { id: string; name: string }[],
+  );
 }

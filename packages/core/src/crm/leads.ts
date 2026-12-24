@@ -1,7 +1,7 @@
 import { aliasedTable, and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { writeAudit } from "@msme/audit";
-import { activities, authUser, deals, leads, organizations, referralPartners, tasks, type Tx } from "@msme/db";
+import { activities, authUser, deals, leads, organizations, referralPartners, tasks, withTenant, SYSTEM_CONTEXT, type Tx } from "@msme/db";
 import { getFieldCrypto } from "../adapters";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
@@ -57,10 +57,36 @@ async function leadValues(input: z.output<typeof leadSchema>) {
   };
 }
 
+/** Company names compared without case, punctuation, "(synthetic)" or words like "Pvt Ltd". */
+export function normaliseCompanyName(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/\(synthetic\)/g, "")
+    .replace(/\b(pvt|private|ltd|limited|llp|the|and|co|company|industries|inc)\b/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+const NORMALISED_SQL = sql.raw(`regexp_replace(regexp_replace(regexp_replace(lower(company_name), '\\(synthetic\\)', '', 'g'), '\\m(pvt|private|ltd|limited|llp|the|and|co|company|industries|inc)\\M', '', 'g'), '[^a-z0-9]', '', 'g')`);
+
+/**
+ * The same company in the pipeline twice means double work and a fee dispute between partners
+ * (role review OPS-4, SALES-1). Looks across every lead, whoever owns or referred it, so it runs
+ * as the platform; it returns only the existing lead's code and status, never its details.
+ */
+async function assertNotDuplicateLead(input: { companyName: string }, blockConverted: boolean) {
+  const norm = normaliseCompanyName(input.companyName);
+  if (norm.length < 3) return;
+  const blocking = blockConverted ? sql`status <> 'rejected'` : sql`status not in ('rejected', 'converted')`;
+  const rows = await withTenant(SYSTEM_CONTEXT, async (tx) =>
+    (await tx.execute(sql`select code, status from leads where ${blocking} and ${NORMALISED_SQL} = ${norm} limit 1`)).rows as { code: string; status: string }[],
+  );
+  if (rows[0]) throw new DomainError("DUPLICATE", `This company is already in the pipeline as lead ${rows[0].code} (${rows[0].status.replace(/_/g, " ")}); ask the relationship team before adding it again`);
+}
+
 /** A lead entered by a relationship manager, who owns it. */
 export async function createLead(ctx: RequestContext, raw: z.input<typeof leadSchema>) {
   const input = leadSchema.parse(raw);
   const values = await leadValues(input);
+  await assertNotDuplicateLead(input, false);
   return act(ctx, "lead.manage", {}, async (tx) => {
     const code = await nextLeadCode(tx);
     const [lead] = await tx.insert(leads).values({ ...values, code, source: "direct", ownerUserId: ctx.principal.userId, createdBy: ctx.principal.userId }).returning();
@@ -74,6 +100,8 @@ export async function referLead(ctx: RequestContext, raw: z.input<typeof leadSch
   if (raw.consent !== true) throw new DomainError("CONSENT", "Confirm the business agreed to be contacted");
   const input = leadSchema.parse(raw);
   const values = await leadValues(input);
+  // A company already referred, or already a client, cannot be referred again by another partner.
+  await assertNotDuplicateLead(input, true);
   return act(ctx, "lead.refer", { orgId: ctx.principal.activeOrgId }, async (tx) => {
     const [partner] = await tx.select().from(referralPartners).where(eq(referralPartners.orgId, ctx.principal.activeOrgId));
     if (!partner) throw new DomainError("NOT_PARTNER", "Your organisation is not set up as a referral partner yet");

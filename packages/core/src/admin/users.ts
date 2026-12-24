@@ -152,10 +152,28 @@ const assignSchema = z.object({
   orgId: z.string().uuid(),
   roleKey: z.string(),
   approvalLimitPaise: z.coerce.bigint().nonnegative().optional().nullable(),
+  /** Last day of access (YYYY-MM-DD). Required for an inspector, at most 90 days ahead. */
+  expiresOn: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional().nullable(),
   reason: z.string().trim().min(5).max(500),
 });
 
-async function insertMembership(tx: Tx, ctx: RequestContext, p: { userId: string; orgId: string; roleKey: string; approvalLimitPaise?: string | null }, changeRequestId?: string) {
+/** Roles that only exist for a fixed period. */
+const TIME_LIMITED_ROLES = new Set<string>(["inspector"]);
+const MAX_TIME_LIMIT_DAYS = 90;
+
+function expiryFor(roleKey: string, expiresOn?: string | null): string | null {
+  if (!expiresOn) {
+    if (TIME_LIMITED_ROLES.has(roleKey)) throw new DomainError("EXPIRY_REQUIRED", "Give the last day of access; this role is only for a fixed period");
+    return null;
+  }
+  const end = new Date(`${expiresOn}T23:59:59+05:30`);
+  const days = (end.getTime() - Date.now()) / 86_400_000;
+  if (!(days > 0)) throw new DomainError("BAD_DATE", "The last day of access must be in the future");
+  if (days > MAX_TIME_LIMIT_DAYS + 1) throw new DomainError("BAD_DATE", `Access can be given for at most ${MAX_TIME_LIMIT_DAYS} days at a time`);
+  return end.toISOString();
+}
+
+async function insertMembership(tx: Tx, ctx: RequestContext, p: { userId: string; orgId: string; roleKey: string; approvalLimitPaise?: string | null; expiresAt?: string | null }, changeRequestId?: string) {
   const [dup] = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.userId, p.userId), eq(memberships.orgId, p.orgId), eq(memberships.roleKey, p.roleKey), eq(memberships.status, "active")));
   if (dup) throw new DomainError("DUPLICATE", "The user already has this role in this organisation");
   const [m] = await tx
@@ -165,6 +183,7 @@ async function insertMembership(tx: Tx, ctx: RequestContext, p: { userId: string
       orgId: p.orgId,
       roleKey: p.roleKey,
       approvalLimitPaise: p.approvalLimitPaise != null ? BigInt(p.approvalLimitPaise) : null,
+      expiresAt: p.expiresAt ? new Date(p.expiresAt) : null,
       changeRequestId: changeRequestId ?? null,
       createdBy: ctx.principal.userId,
       updatedBy: ctx.principal.userId,
@@ -180,7 +199,7 @@ export async function assignRole(ctx: RequestContext, raw: z.input<typeof assign
   return act(ctx, "user.role.assign", { targetUserId: input.userId }, async (tx) => {
     const org = await orgById(tx, input.orgId);
     const roleKey = assertRoleFitsOrg(input.roleKey, org.type);
-    const payload = { userId: input.userId, orgId: org.id, roleKey, approvalLimitPaise: input.approvalLimitPaise?.toString() ?? null };
+    const payload = { userId: input.userId, orgId: org.id, roleKey, approvalLimitPaise: input.approvalLimitPaise?.toString() ?? null, expiresAt: expiryFor(roleKey, input.expiresOn) };
     if (ROLES[roleKey].privileged) {
       const cr = await createChangeRequestTx(tx, ctx, {
         type: "membership.assign",

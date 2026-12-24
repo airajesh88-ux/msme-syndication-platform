@@ -77,7 +77,7 @@ describe("Head of Sales: pipeline and partner channel", () => {
     await refused(transitionDeal(await ctxFor(A.rm), { dealId: d.id, to: "mandated", overrideReason: "Client verbally agreed on the phone" }), "MANDATE_NOT_SIGNED");
   });
 
-  gap("SALES-1", "a second partner referring a company already in the pipeline is flagged, so only one partner can be paid", async () => {
+  it("a second partner referring a company already in the pipeline is flagged, so only one partner can be paid", async () => {
     const name = `${uniq("Contested Lead")} (synthetic)`;
     await referLead(p1, { ...base, companyName: name, consent: true } as never);
     await refused(referLead(p2, { ...base, companyName: name, consent: true } as never), "DUPLICATE");

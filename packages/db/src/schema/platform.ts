@@ -81,6 +81,8 @@ export const memberships = pgTable(
     /** Delegation-of-authority limit in paise for credit approvals (null = none). */
     approvalLimitPaise: paise("approval_limit_paise"),
     changeRequestId: uuid("change_request_id"),
+    /** Time-limited access (for example an inspector): the membership stops counting after this moment. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
     ...auditColumns(),
   },
   (t) => [

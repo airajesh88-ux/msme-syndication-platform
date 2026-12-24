@@ -25,7 +25,7 @@ import {
 } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
-import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, logStaffAccess, read, type RequestContext } from "../context";
 import { notifyRole, raiseException, recordControlRun } from "../controls/exceptions";
 import { notifyOrg } from "../crm/notify";
 import { sha256 } from "../crm/documents";
@@ -298,6 +298,7 @@ export async function releaseLenderReport(ctx: RequestContext, reportId: string)
 
 export async function monitoringView(ctx: RequestContext, dealId: string) {
   return read(ctx, "deal.view", async (tx) => {
+    await logStaffAccess(tx, ctx, { dealId }, "deal.monitoring");
     const { deal, state } = await dealState(tx, dealId);
     const cov = await tx.select().from(covenants).where(eq(covenants.dealId, dealId)).orderBy(asc(covenants.createdAt));
     const subs = await tx.select().from(borrowerSubmissions).where(eq(borrowerSubmissions.dealId, dealId)).orderBy(desc(borrowerSubmissions.period));

@@ -31,7 +31,7 @@ import {
 } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
-import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, logStaffAccess, read, type RequestContext } from "../context";
 import { notifyRole } from "../controls/exceptions";
 import { notifyOrg } from "../crm/notify";
 import { ALLOWED_TYPES, getScanner, MAX_UPLOAD_BYTES } from "../documents/service";
@@ -544,6 +544,7 @@ export async function runGapAnalysis(ctx: RequestContext, dealId: string) {
 /** The underwriting workspace for one deal. */
 export async function underwritingView(ctx: RequestContext, dealId: string) {
   return read(ctx, "deal.view", async (tx) => {
+    await logStaffAccess(tx, ctx, { dealId }, "deal.underwriting");
     const f = await dealFacts(tx, dealId);
     const { value: pillars } = await cfgValue<Pillars>(tx, "underwriting.pillars");
     const latestScores = await tx.execute(sql`select distinct on (role) * from scores where deal_id = ${dealId} order by role, computed_at desc`);

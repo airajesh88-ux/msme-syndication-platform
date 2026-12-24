@@ -183,6 +183,13 @@
       "when": 1798120520877,
       "tag": "0025_signed_records_and_staff_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798122394127,
+      "tag": "0026_membership_expiry",
+      "breakpoints": true
     }
   ]
 }

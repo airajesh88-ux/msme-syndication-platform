@@ -7,10 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { and, desc, eq, sql } from "drizzle-orm";
 import * as core from "@msme/core";
-import { approvePayout, clearException, createDeal, myGrievances, raiseGrievance, searchAudit, setUserStatus, transitionDeal, verifyChainNow } from "@msme/core";
-import { auditEvents, closeDb, devOutbox, getDb, memoDecisions, workflowTransitions, workflowInstances } from "@msme/db";
+import { approvePayout, assignRole, clearException, createDeal, loadPrincipal, myGrievances, raiseGrievance, searchAudit, setUserStatus, transitionDeal, verifyChainNow } from "@msme/core";
+import { auditEvents, authUser, closeDb, devOutbox, getDb, memberships, memoDecisions, workflowTransitions, workflowInstances } from "@msme/db";
 import { ROLES } from "@msme/authz";
-import { A, CASTINGS, ctxFor, demoDeal, gap, orgId, refused, show, userId } from "./_fixtures";
+import { A, CASTINGS, PLATFORM, ctxFor, demoDeal, gap, newUser, orgId, refused, show, userId } from "./_fixtures";
 
 afterAll(() => closeDb());
 
@@ -91,7 +91,15 @@ describe("Regulator: the record, accountability and fair treatment", () => {
     expect(typeof (c.listVendors ?? c.vendorRegister)).toBe("function");
   });
 
-  gap("X-1", "an inspector role gives time-limited, read-only access with every view logged", () => {
+  it("an inspector role gives read-only access for a fixed period only", async () => {
     expect(Object.keys(ROLES)).toContain("inspector");
+    const platform = await orgId(PLATFORM);
+    const insp = await newUser(platform, "auditor", "Inspector Candidate");
+    await refused(assignRole(await ctxFor(A.admin), { userId: insp.principal.userId, orgId: platform, roleKey: "inspector", reason: "Supervisory inspection" }), "EXPIRY_REQUIRED");
+    await refused(assignRole(await ctxFor(A.admin), { userId: insp.principal.userId, orgId: platform, roleKey: "inspector", expiresOn: "2099-01-01", reason: "Supervisory inspection" }), "BAD_DATE");
+    // A membership past its end date no longer counts.
+    const [u] = await getDb().insert(authUser).values({ id: crypto.randomUUID(), name: "Expired Inspector", email: `expired-inspector-${Date.now()}@roles.example.test` }).returning();
+    await getDb().insert(memberships).values({ userId: u!.id, orgId: platform, roleKey: "inspector", expiresAt: new Date(Date.now() - 60_000) });
+    expect(await loadPrincipal({ userId: u!.id, mfaVerifiedAt: new Date() })).toBeNull();
   });
 });

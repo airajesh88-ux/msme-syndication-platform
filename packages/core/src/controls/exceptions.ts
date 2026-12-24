@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { writeAudit, type AuditActor } from "@msme/audit";
 import { authUser, controlRuns, controls, devOutbox, exceptions, memberships, organizations, type Tx } from "@msme/db";
 
@@ -82,6 +82,7 @@ export async function usersWithRole(tx: Tx, roleKey: string, orgId?: string) {
       and(
         eq(memberships.roleKey, roleKey),
         eq(memberships.status, "active"),
+        or(isNull(memberships.expiresAt), gt(memberships.expiresAt, sql`now()`)),
         eq(organizations.status, "active"),
         orgId ? eq(memberships.orgId, orgId) : sql`true`,
         eq(authUser.status, "active"),

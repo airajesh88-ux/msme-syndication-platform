@@ -42,6 +42,7 @@ export async function seedReference() {
     const p = PERMISSIONS[key];
     await db.insert(permissions).values({ key, description: p.description, stepUp: p.stepUp }).onConflictDoUpdate({ target: permissions.key, set: { description: p.description, stepUp: p.stepUp } });
   }
+  const knownRoles = new Set((await db.select({ key: roles.key }).from(roles)).map((r) => r.key));
   for (const key of ALL_ROLES) {
     const r = ROLES[key];
     await db.insert(roles).values({ key, orgType: r.orgType, name: r.name, description: r.description, privileged: r.privileged }).onConflictDoUpdate({ target: roles.key, set: { name: r.name, description: r.description, privileged: r.privileged, orgType: r.orgType } });
@@ -56,9 +57,11 @@ export async function seedReference() {
   } else {
     // A permission added in a later milestone gets its default roles once, when it first appears.
     // Existing mappings are left alone, because changes to them go through maker and checker.
+    // A role added in a later release gets all of its default permissions once, when it first appears.
     const added = ALL_PERMISSIONS.filter((p) => !known.has(p));
     for (const role of ALL_ROLES) {
-      const rows = seededPermissionsFor(role).filter((p) => added.includes(p)).map((p) => ({ roleKey: role, permissionKey: p }));
+      const isNewRole = !knownRoles.has(role);
+      const rows = seededPermissionsFor(role).filter((p) => isNewRole || added.includes(p)).map((p) => ({ roleKey: role, permissionKey: p }));
       if (rows.length) await db.insert(rolePermissions).values(rows).onConflictDoNothing();
     }
   }

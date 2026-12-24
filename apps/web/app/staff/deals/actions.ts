@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addDealTask, createDeal, reviewDocument, runBureauPull, runCompanyKyc, runGstPull, runPersonKyc, sendMandateLetter, transitionDeal } from "@msme/core";
+import { addDealTask, changeDealOwner, createDeal, reviewDocument, runBureauPull, runCompanyKyc, runGstPull, runPersonKyc, sendMandateLetter, transitionDeal } from "@msme/core";
 import { runAction, str, type ActionResult } from "@/lib/actions";
 
 export async function createDealAction(_: unknown, fd: FormData): Promise<ActionResult> {
@@ -90,5 +90,12 @@ export async function pullAction(_: unknown, fd: FormData): Promise<ActionResult
     r.message = d.status ? `Result: ${d.status.replace("_", " ")}${d.reason ? ` (${d.reason})` : ""}` : d.score ? `Bureau score ${d.score}` : d.turnoverPaise ? `GST turnover ₹${(BigInt(d.turnoverPaise) / 100n).toLocaleString("en-IN")} over 12 months` : "Done.";
     revalidatePath(`/staff/deals/${dealId}`);
   }
+  return r;
+}
+
+export async function changeOwnerAction(_: unknown, fd: FormData): Promise<ActionResult> {
+  const dealId = str(fd, "dealId");
+  const r = await runAction((ctx) => changeDealOwner(ctx, { dealId, toUserId: str(fd, "toUserId"), reason: str(fd, "reason") }), "Relationship manager changed.");
+  if (r.ok) revalidatePath(`/staff/deals/${dealId}`);
   return r;
 }

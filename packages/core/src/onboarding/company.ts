@@ -5,7 +5,7 @@ import { rolesInActiveOrg } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
 import { borrowerProfiles, consents, dataPulls, organizations, persons, type Tx } from "@msme/db";
 import { getFieldCrypto } from "../adapters";
-import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, logStaffAccess, read, type RequestContext } from "../context";
 import { inviteUser } from "../admin/users";
 
 export const CONSTITUTIONS = ["Private limited company", "Public limited company", "LLP", "Partnership firm", "Proprietorship"] as const;
@@ -115,7 +115,10 @@ async function onboardingViewTx(tx: Tx, orgId: string) {
 
 /** Staff view of a borrower's onboarding: company, people, KYC results, consents and pulls. */
 export async function borrowerOnboarding(ctx: RequestContext, orgId: string) {
-  return read(ctx, "borrower.view", (tx) => onboardingViewTx(tx, orgId));
+  return read(ctx, "borrower.view", async (tx) => {
+    await logStaffAccess(tx, ctx, { orgId }, "borrower.onboarding");
+    return onboardingViewTx(tx, orgId);
+  });
 }
 
 /** The borrower's own view of its company record. */

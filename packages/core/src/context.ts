@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import {
   AuthzError,
   evaluate,
@@ -7,7 +7,7 @@ import {
   type ResourceFacts,
   type RoleKey,
 } from "@msme/authz";
-import { writeAudit, type AuditActor } from "@msme/audit";
+import { writeAudit, writeDataAccess, type AuditActor } from "@msme/audit";
 import { memberships, organizations, rolePermissions, withTenant, type OrgType, type TenantContext, type Tx } from "@msme/db";
 
 export interface RequestMeta {
@@ -60,6 +60,9 @@ async function loadRolePermissions(tx: Tx): Promise<Map<string, Set<string>>> {
   return map;
 }
 
+/** A membership with an end date (for example an inspector's) stops counting once it passes. */
+const notExpired = () => or(isNull(memberships.expiresAt), gt(memberships.expiresAt, sql`now()`));
+
 export interface UserOrg {
   orgId: string;
   orgName: string;
@@ -74,7 +77,7 @@ export async function listUserOrgs(userId: string): Promise<UserOrg[]> {
       .select({ orgId: memberships.orgId, roleKey: memberships.roleKey, orgName: organizations.name, orgType: organizations.type, orgStatus: organizations.status })
       .from(memberships)
       .innerJoin(organizations, eq(organizations.id, memberships.orgId))
-      .where(and(eq(memberships.userId, userId), eq(memberships.status, "active")));
+      .where(and(eq(memberships.userId, userId), eq(memberships.status, "active"), notExpired()));
     const byOrg = new Map<string, UserOrg>();
     for (const r of rows) {
       if (r.orgStatus !== "active") continue;
@@ -96,7 +99,7 @@ export async function loadPrincipal(args: {
       .select({ orgId: memberships.orgId, roleKey: memberships.roleKey, limit: memberships.approvalLimitPaise, orgType: organizations.type, orgStatus: organizations.status })
       .from(memberships)
       .innerJoin(organizations, eq(organizations.id, memberships.orgId))
-      .where(and(eq(memberships.userId, args.userId), eq(memberships.status, "active")));
+      .where(and(eq(memberships.userId, args.userId), eq(memberships.status, "active"), notExpired()));
     const active = rows.filter((r) => r.orgStatus === "active");
     if (active.length === 0) return null;
     // Default org: platform first, otherwise the first membership.
@@ -157,4 +160,19 @@ export class DomainError extends Error {
     super(message);
     this.name = "DomainError";
   }
+}
+
+/**
+ * SPEC 5.1: platform staff access to borrower data is logged as a data access event. Called by the
+ * staff screens that show a borrower's company, people, data, underwriting, memo or monitoring.
+ */
+export async function logStaffAccess(tx: Tx, ctx: RequestContext, target: { orgId?: string | null; dealId?: string | null }, purpose: string) {
+  if (ctx.principal.activeOrgType !== "platform") return;
+  let orgId = target.orgId ?? null;
+  if (!orgId && target.dealId) {
+    const res = await tx.execute(sql`select borrower_org_id from deals where id = ${target.dealId}`);
+    orgId = (res.rows[0] as { borrower_org_id?: string } | undefined)?.borrower_org_id ?? null;
+  }
+  if (!orgId) return;
+  await writeDataAccess(tx, actorOf(ctx), { targetOrgId: orgId, entityType: target.dealId ? "deal" : "borrower", entityId: target.dealId ?? orgId, purpose });
 }

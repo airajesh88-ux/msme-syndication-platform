@@ -5,7 +5,7 @@ import { evaluate } from "@msme/authz";
 import { attachments, authUser, committeeMeetings, committeeVotes, deals, memoDecisions, memoVersions, scores, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
-import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, logStaffAccess, read, type RequestContext } from "../context";
 import { notifyOrg } from "../crm/notify";
 import { getStorage } from "../documents/storage";
 import { MEMO_FORMATS } from "../lenders/profile-schema";
@@ -190,7 +190,7 @@ async function dealForCommittee(tx: Tx, dealId: string) {
 
 async function voteFacts(tx: Tx, dealId: string) {
   const { deal } = await dealForCommittee(tx, dealId);
-  return { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), originatedBy: deal.ownerUserId };
+  return { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
 }
 
 /** Opens a committee meeting for a deal above the committee threshold, with the quorum fixed now. */
@@ -243,6 +243,7 @@ export async function castVote(ctx: RequestContext, raw: z.input<typeof voteSche
 /** Everything the memo page shows. */
 export async function memoView(ctx: RequestContext, dealId: string) {
   return read(ctx, "deal.view", async (tx) => {
+    await logStaffAccess(tx, ctx, { dealId }, "deal.memo");
     const { deal, wf } = await dealForCommittee(tx, dealId);
     const { figures, deviations, policy } = await currentFiguresTx(tx, dealId);
     const versions = await tx.select({ v: memoVersions, by: authUser.name }).from(memoVersions).leftJoin(authUser, eq(authUser.id, memoVersions.preparedBy)).where(eq(memoVersions.dealId, dealId)).orderBy(desc(memoVersions.versionNo));
@@ -253,7 +254,7 @@ export async function memoView(ctx: RequestContext, dealId: string) {
     const meeting = meetings[0] ?? null;
     const votes = meeting ? await tx.select({ v: committeeVotes, by: authUser.name }).from(committeeVotes).leftJoin(authUser, eq(authUser.id, committeeVotes.voterId)).where(eq(committeeVotes.meetingId, meeting.id)) : [];
     const committee = await needsCommitteeTx(tx, deal.amountPaise);
-    const facts = { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), originatedBy: deal.ownerUserId };
+    const facts = { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
     const canVote = evaluate(ctx.principal, "credit.vote", facts);
     const canApprove = evaluate(ctx.principal, "memo.approve", facts);
     return {

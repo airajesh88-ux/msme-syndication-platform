@@ -68,7 +68,7 @@ describe("Compliance: AML, consent, complaints and independent control testing",
     await refused(clearException(tester, { id: ex!.id, note: "Clearing my own finding" }), "SOD");
   });
 
-  gap("CMP-4", "a staff member opening a borrower's company and people records leaves a data access entry", async () => {
+  it("a staff member opening a borrower's company and people records leaves a data access entry", async () => {
     const castings = await orgId(CASTINGS);
     const count = async () => (await getDb().select({ n: sql<number>`count(*)::int` }).from(dataAccessEvents).where(eq(dataAccessEvents.targetOrgId, castings)))[0]!.n;
     const before = await count();

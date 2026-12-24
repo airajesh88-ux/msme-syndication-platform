@@ -57,7 +57,7 @@ describe("CEO: the business at a glance", () => {
     for (const who of [A.owner, A.bankAdmin, A.partner]) await refused(misView(await ctxFor(who)), "NO_PERMISSION", "WRONG_ORG");
   });
 
-  gap("X-1", "an executive role exists that sees MIS and risk indicators without the full audit log or any write", () => {
+  it("an executive role exists that sees MIS and risk indicators without the full audit log or any write", () => {
     const exec = Object.entries(ROLES).find(([key]) => /exec|ceo|management/.test(key));
     expect(exec).toBeDefined();
     const perms = seededPermissionsFor(exec![0] as never);

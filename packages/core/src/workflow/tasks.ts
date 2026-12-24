@@ -2,7 +2,7 @@ import { aliasedTable, and, asc, desc, eq, inArray, isNull, or, sql } from "driz
 import { z } from "zod";
 import { ROLES, rolesInActiveOrg, type RoleKey } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
-import { authUser, deals, organizations, slaTimers, tasks, workflowInstances, type Tx } from "@msme/db";
+import { authUser, deals, devOutbox, organizations, slaTimers, tasks, workflowInstances, type Tx } from "@msme/db";
 import { act, actorOf, DomainError, read, type RequestContext } from "../context";
 
 const myRoles = (ctx: RequestContext) => rolesInActiveOrg(ctx.principal).map((m) => m.roleKey as string);
@@ -176,5 +176,89 @@ export async function taskTargets(ctx: RequestContext, dealId: string) {
     return orgs
       .filter((o) => o.type !== "borrower" || o.id === deal?.borrowerOrgId)
       .map((o) => ({ ...o, roles: Object.entries(ROLES).filter(([, r]) => r.orgType === o.type && r.permissions !== "*").map(([key, r]) => ({ key, name: r.name })) }));
+  });
+}
+
+// ---- Hand-overs and workload (role review OPS-1, OPS-3) ----
+
+const reassignSchema = z.object({ taskId: z.string().uuid(), toUserId: z.string().uuid(), reason: z.string().trim().min(5, "Give a reason of at least 5 characters").max(500) });
+
+/** The roles a person holds in an organisation, counting only active, unexpired memberships. */
+async function rolesOf(tx: Tx, userId: string, orgId: string): Promise<string[]> {
+  const rows = await tx.execute(sql`select m.role_key from memberships m join auth_user u on u.id = m.user_id where m.user_id = ${userId} and m.org_id = ${orgId} and m.status = 'active' and (m.expires_at is null or m.expires_at > now()) and u.status = 'active'`);
+  return (rows.rows as { role_key: string }[]).map((r) => r.role_key);
+}
+
+async function tellUser(tx: Tx, userId: string, subject: string, body: string) {
+  const [u] = await tx.select({ email: authUser.email }).from(authUser).where(eq(authUser.id, userId));
+  if (u) await tx.insert(devOutbox).values({ channel: "email", recipient: u.email.toLowerCase(), subject, body });
+}
+
+/** A manager gives an open staff task to a named person who holds the task's role. */
+export async function reassignTask(ctx: RequestContext, raw: z.input<typeof reassignSchema>) {
+  const input = reassignSchema.parse(raw);
+  return act(ctx, "task.reassign", {}, async (tx) => {
+    const t = await taskForUpdate(tx, input.taskId);
+    if (t.status !== "open") throw new DomainError("CLOSED", "This task is already closed");
+    if (t.orgId !== ctx.principal.activeOrgId) throw new DomainError("NOT_YOURS", "Only your own organisation's tasks can be reassigned");
+    if (!(await rolesOf(tx, input.toUserId, t.orgId)).includes(t.assigneeRole)) throw new DomainError("WRONG_ROLE", "That person does not hold the role this task needs");
+    await tx.update(tasks).set({ assigneeUserId: input.toUserId, updatedAt: new Date(), updatedBy: ctx.principal.userId, version: t.version + 1 }).where(eq(tasks.id, t.id));
+    await writeAudit(tx, actorOf(ctx), { action: "task.reassigned", entityType: "task", entityId: t.id, before: { assigneeUserId: t.assigneeUserId }, after: { assigneeUserId: input.toUserId, reason: input.reason } });
+    await tellUser(tx, input.toUserId, `Task given to you: ${t.title}`, `"${t.title}"${t.dealRef ? ` on deal ${t.dealRef}` : ""} is now yours. Reason: ${input.reason}`);
+    return { ok: true };
+  });
+}
+
+const handOverSchema = z.object({ fromUserId: z.string().uuid(), toUserId: z.string().uuid(), reason: z.string().trim().min(5, "Give a reason of at least 5 characters").max(500) });
+
+/**
+ * Moves every open task one person holds to another (leave, exit). A task whose role the new person
+ * does not hold goes back to its role's shared queue instead, so nothing is left with someone absent.
+ */
+export async function handOverTasks(ctx: RequestContext, raw: z.input<typeof handOverSchema>) {
+  const input = handOverSchema.parse(raw);
+  if (input.fromUserId === input.toUserId) throw new DomainError("INVALID", "Choose two different people");
+  return act(ctx, "task.reassign", {}, async (tx) => {
+    const org = ctx.principal.activeOrgId;
+    const open = await tx.select().from(tasks).where(and(eq(tasks.orgId, org), eq(tasks.assigneeUserId, input.fromUserId), eq(tasks.status, "open"))).for("update");
+    const roles = await rolesOf(tx, input.toUserId, org);
+    let moved = 0;
+    let returnedToQueue = 0;
+    for (const t of open) {
+      const to = roles.includes(t.assigneeRole) ? input.toUserId : null;
+      await tx.update(tasks).set({ assigneeUserId: to, updatedAt: new Date(), updatedBy: ctx.principal.userId, version: t.version + 1 }).where(eq(tasks.id, t.id));
+      if (to) moved++;
+      else returnedToQueue++;
+    }
+    await writeAudit(tx, actorOf(ctx), { action: "task.handed_over", entityType: "user", entityId: input.fromUserId, after: { toUserId: input.toUserId, moved, returnedToQueue, reason: input.reason } });
+    if (moved) await tellUser(tx, input.toUserId, `${moved} task(s) handed over to you`, `A colleague's open tasks are now yours. Reason: ${input.reason}`);
+    return { moved, returnedToQueue };
+  });
+}
+
+/** Open staff tasks per person and per role, with overdue counts and the oldest task's age. */
+export async function workloadView(ctx: RequestContext) {
+  return read(ctx, "team.view", async (tx) => {
+    const rows = await tx.execute(sql`
+      select t.assignee_user_id as user_id, u.name as user_name, t.assignee_role as role,
+             count(*)::int as open, count(*) filter (where t.due_at < now())::int as overdue,
+             min(t.created_at) as oldest
+      from tasks t left join auth_user u on u.id = t.assignee_user_id
+      where t.status = 'open' and t.org_id = ${ctx.principal.activeOrgId}
+      group by t.assignee_user_id, u.name, t.assignee_role
+      order by overdue desc, open desc`);
+    const people = rows.rows as { user_id: string | null; user_name: string | null; role: string; open: number; overdue: number; oldest: Date }[];
+    const staff = await tx.execute(sql`select distinct u.id, u.name, m.role_key from memberships m join auth_user u on u.id = m.user_id where m.org_id = ${ctx.principal.activeOrgId} and m.status = 'active' and (m.expires_at is null or m.expires_at > now()) and u.status = 'active' order by u.name`);
+    const openTasks = await tx
+      .select({ id: tasks.id, title: tasks.title, dealRef: tasks.dealRef, assigneeRole: tasks.assigneeRole, assigneeUserId: tasks.assigneeUserId, dueAt: tasks.dueAt })
+      .from(tasks)
+      .where(and(eq(tasks.orgId, ctx.principal.activeOrgId), eq(tasks.status, "open")))
+      .orderBy(asc(tasks.dueAt))
+      .limit(300);
+    return {
+      tasks: openTasks,
+      rows: people.map((p) => ({ ...p, roleName: (ROLES as Record<string, { name: string }>)[p.role]?.name ?? p.role, oldestDays: Math.floor((Date.now() - new Date(p.oldest).getTime()) / 86_400_000) })),
+      staff: staff.rows as { id: string; name: string; role_key: string }[],
+    };
   });
 }
