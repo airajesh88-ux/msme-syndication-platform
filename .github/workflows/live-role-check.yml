@@ -21,12 +21,12 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - name: Remove authenticators the first run left on test accounts
+      - name: Remove the authenticator from the main test admin (asked for by the owner)
         env:
           BASE_URL: https://msme-syndication-platform.vercel.app
           SEED_PASSWORD: ${{ secrets.PROD_SEED_PASSWORD }}
           CLIENT_NAME: live-role-check
-          RESET_EMAILS: officer@arranger.example.test,committee@arranger.example.test,head@arranger.example.test,structuring@arranger.example.test,portfolio@arranger.example.test,finance@arranger.example.test,owner@castings.example.test,owner@textiles.example.test,valuer@valuers.example.test
+          RESET_EMAILS: admin@arranger.example.test
         run: pnpm exec tsx scripts/live-reset-test-mfa.ts
       - name: Live role check
         env:
