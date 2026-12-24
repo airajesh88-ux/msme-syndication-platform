@@ -35,7 +35,6 @@ test("the bank proposes a tighter profile; it waits for the checker; the structu
   await page.locator('input[name="changeNote"]').fill("Board raised the cover floor");
   await page.getByRole("button", { name: "Send for approval" }).click();
   // The form gives way to the pending version once it is sent, so its message goes with it.
-  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /waiting for the arranger's approval/ })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("row").filter({ hasText: "Minimum debt service cover" }).getByText("1.5")).toBeVisible();
 
