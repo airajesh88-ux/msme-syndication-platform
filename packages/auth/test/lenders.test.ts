@@ -23,7 +23,7 @@ import {
   signLenderAgreement,
   type RequestContext,
 } from "@msme/core";
-import { closeDb, dealRoomGrants, getDb, lenderAgreements, lenderProfileVersions, lenders, memberships, withTenant } from "@msme/db";
+import { authUser, closeDb, dealRoomGrants, getDb, lenderAgreements, lenderProfileVersions, lenders, memberships, withTenant } from "@msme/db";
 import { ctxFor, dbError, orgId, userId } from "./helpers";
 
 afterAll(() => closeDb());
@@ -53,9 +53,11 @@ describe("lender onboarding (M6)", () => {
     const lender = await onboardLender(sl, { newOrgName: `Test Lender ${Date.now()} (synthetic)`, lenderType: "aif" });
     expect(lender.status).toBe("pending_kyc");
     expect(lender.code).toMatch(/^LN-/);
-    // Give the NBFC admin a second, admin role in the new lender for the test.
-    await getDb().insert(memberships).values({ userId: await userId(NBFC), orgId: lender.orgId, roleKey: "lender_admin" });
-    const p = await loadPrincipal({ userId: await userId(NBFC), activeOrgId: lender.orgId, mfaVerifiedAt: new Date() });
+    // A fresh admin user for the new lender (other test files use the seeded users).
+    const email = `admin-${Date.now()}@newlender.example.test`;
+    const [u] = await getDb().insert(authUser).values({ id: crypto.randomUUID(), name: "New Lender Admin", email }).returning();
+    await getDb().insert(memberships).values({ userId: u!.id, orgId: lender.orgId, roleKey: "lender_admin" });
+    const p = await loadPrincipal({ userId: u!.id, activeOrgId: lender.orgId, mfaVerifiedAt: new Date() });
     const admin: RequestContext = { principal: p!, meta: { requestId: "test", ip: "127.0.0.1" } };
 
     await expectCode(runLenderKyb(sl, lender.id), "INCOMPLETE");
@@ -69,15 +71,15 @@ describe("lender onboarding (M6)", () => {
     expect((await lenderRow((await getDb().execute<{ name: string }>(sql`select name from organizations where id = ${lender.orgId}`)).rows[0]!.name)).status).toBe("pending_agreement");
 
     // The admin is not a listed signatory, so it cannot sign.
-    await expectCode(signLenderAgreement(admin, { agreementId: agreement.id, fullName: "Neha NBFC", confirm: true }), "NOT_SIGNATORY");
+    await expectCode(signLenderAgreement(admin, { agreementId: agreement.id, fullName: "New Lender Admin", confirm: true }), "NOT_SIGNATORY");
     // Listing the admin as a signatory is not enough until the identity check passes.
-    const me = await addSignatory(admin, { fullName: "Neha NBFC", designation: "Director", email: NBFC, pan: "AAAPN2002K" });
-    await expectCode(signLenderAgreement(admin, { agreementId: agreement.id, fullName: "Neha NBFC", confirm: true }), "SIGNATORY_NOT_VERIFIED");
+    const me = await addSignatory(admin, { fullName: "New Lender Admin", designation: "Director", email, pan: "AAAPN9009K" });
+    await expectCode(signLenderAgreement(admin, { agreementId: agreement.id, fullName: "New Lender Admin", confirm: true }), "SIGNATORY_NOT_VERIFIED");
     await runSignatoryKyc(sl, me.id);
     // A lender user may not mark itself active or change its own fee in the database.
-    const msg = await dbError(withTenant({ userId: await userId(NBFC), orgId: lender.orgId, platform: false }, (tx) => tx.update(lenders).set({ feeBps: 0 }).where(eq(lenders.id, lender.id))));
+    const msg = await dbError(withTenant({ userId: u!.id, orgId: lender.orgId, platform: false }, (tx) => tx.update(lenders).set({ feeBps: 0 }).where(eq(lenders.id, lender.id))));
     expect(msg).toMatch(/cannot change its own/);
-    await signLenderAgreement(admin, { agreementId: agreement.id, fullName: "Neha NBFC", confirm: true });
+    await signLenderAgreement(admin, { agreementId: agreement.id, fullName: "New Lender Admin", confirm: true });
     const [after] = await getDb().select().from(lenders).where(eq(lenders.id, lender.id));
     expect(after!.status).toBe("active");
     const [signed] = await getDb().select().from(lenderAgreements).where(eq(lenderAgreements.id, agreement.id));
