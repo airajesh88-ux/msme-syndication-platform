@@ -79,6 +79,15 @@ export const CONFIG_SCHEMAS = {
   pillars: pillarsSchema,
   scorecard: scorecardSchema,
   scorecard_challenger: z.object({ enabled: z.boolean(), scorecard: scorecardSchema }).strict(),
+  monitoring_rules: z
+    .object({
+      alert_within_hours: z.number().int().min(1).max(168),
+      submission_due_days: z.number().int().min(1).max(120),
+      watchlist_review_days: z.number().int().min(1).max(180),
+      grievance_resolution_days: z.number().int().min(1).max(90),
+      grievance_escalation_days: z.number().int().min(1).max(30),
+    })
+    .strict(),
   finance_rules: z
     .object({
       invoice_due_days: z.number().int().min(1).max(120),
@@ -298,6 +307,13 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     category: "Credit policy",
     schemaName: "scorecard_challenger",
     initial: { enabled: true, scorecard: CHALLENGER_SCORECARD },
+  },
+  {
+    key: "monitoring.rules",
+    description: "How soon a covenant breach must have an alert, when quarterly figures are due after a quarter ends, watchlist reviews, and complaint time limits and escalation",
+    category: "Monitoring and compliance",
+    schemaName: "monitoring_rules",
+    initial: { alert_within_hours: 24, submission_due_days: 45, watchlist_review_days: 30, grievance_resolution_days: 30, grievance_escalation_days: 7 },
   },
   {
     key: "finance.rules",

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { addClosingCondition, addCollateral, allocate, acceptTermSheet, closeClosingCondition, completeTask, createDeal, decideLender, issueTermSheet, signNda, submitCommitment, DEFAULT_SECTIONS, loadPrincipal, runMatching, runScorecards, saveMemo, saveStatement, sendMandateLetter, sendTeasers, setDealTerms, shortlistLenders, signMandateLetter, transitionDeal, type RequestContext } from "@msme/core";
+import { addClosingCondition, addStandardCovenants, confirmDisbursement, prepareLenderReport, raiseGrievance, submitPeriodFigures, addCollateral, allocate, acceptTermSheet, closeClosingCondition, completeTask, createDeal, decideLender, issueTermSheet, signNda, submitCommitment, DEFAULT_SECTIONS, loadPrincipal, runMatching, runScorecards, saveMemo, saveStatement, sendMandateLetter, sendTeasers, setDealTerms, shortlistLenders, signMandateLetter, transitionDeal, type RequestContext } from "@msme/core";
 import { authUser, commitments, dealLenders, deals, getDb, lenders, organizations, tasks, workflowInstances } from "@msme/db";
 import { completeDemoOnboarding } from "./demo-onboarding";
 
@@ -9,6 +9,8 @@ const WORKER: Record<string, string> = {
   structuring_lead: "structuring@arranger.example.test",
   borrower_admin: "owner@castings.example.test",
   borrower_finance: "accounts@castings.example.test",
+  portfolio_analyst: "portfolio@arranger.example.test",
+  finance_ops: "finance@arranger.example.test",
 };
 const MOVER: Record<string, string> = { lead: "rm@arranger.example.test", qualified: "rm@arranger.example.test", mandated: "rm@arranger.example.test", onboarding: "rm@arranger.example.test", analysis: "analyst@arranger.example.test", diligence: "analyst@arranger.example.test", memo_draft: "analyst@arranger.example.test" };
 const BORROWER = "Precision Castings Pvt Ltd (synthetic)";
@@ -43,6 +45,7 @@ export async function seedMemoDemo() {
     { name: "Foundry expansion (synthetic)", amountRupees: 75_000_000, collateral: 110_000_000 },
     { name: "Press line upgrade (synthetic)", amountRupees: 30_000_000, collateral: 70_000_000, toRoom: true },
     { name: "Paint shop automation (synthetic)", amountRupees: 35_000_000, collateral: 80_000_000, toRoom: true, toClosing: true },
+    { name: "CNC machining centre (synthetic)", amountRupees: 25_000_000, collateral: 60_000_000, toRoom: true, toClosing: true, toMonitoring: true },
   ]) {
     const [exists] = await db.select({ id: deals.id }).from(deals).where(eq(deals.name, d.name));
     if (exists) continue;
@@ -104,7 +107,29 @@ export async function seedMemoDemo() {
           }
           const met = await addClosingCondition(s, { dealId: deal.id, title: "Charge over the paint shop equipment registered", ownerParty: "borrower" });
           await closeClosingCondition(s, { conditionId: met.id, status: "met", note: "Registration copy on file (synthetic)" });
-          await addClosingCondition(s, { dealId: deal.id, title: "Insurance endorsed in the lender's favour", ownerParty: "borrower", dueOn: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10) });
+          const ins = await addClosingCondition(s, { dealId: deal.id, title: "Insurance endorsed in the lender's favour", ownerParty: "borrower", dueOn: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10) });
+          if (d.toMonitoring) {
+            // Insurance in place, the bank confirms its disbursement (the fee invoice follows), and the loan moves to monitoring
+            // with standard covenants. The borrower's two quarters: Q2 healthy, Q3 below the DSCR covenant (alert and watchlist).
+            await closeClosingCondition(s, { conditionId: ins.id, status: "met", note: "Endorsement copy on file (synthetic)" });
+            await confirmDisbursement(await ctxOf("lender.credit@bank.example.test"), { dealId: deal.id, amountRupees: d.amountRupees, disbursedOn: "2026-04-15", reference: "UTR-SYN-0001" });
+            const pa = await ctxOf("portfolio@arranger.example.test");
+            for (const [to, mover] of [["disbursed", s], ["monitoring", pa]] as const) {
+              const [wf] = await db.select().from(workflowInstances).where(eq(workflowInstances.entityId, deal.id));
+              const open = await db.select().from(tasks).where(and(eq(tasks.dealId, deal.id), eq(tasks.workflowState, wf!.state), eq(tasks.status, "open"), eq(tasks.required, true)));
+              for (const t of open) {
+                const who = WORKER[t.assigneeRole];
+                if (who) await completeTask(await ctxOf(who), { taskId: t.id, note: "Sample data" });
+              }
+              await transitionDeal(mover, { dealId: deal.id, to });
+            }
+            await addStandardCovenants(pa, deal.id);
+            const fin = await ctxOf("accounts@castings.example.test");
+            await submitPeriodFigures(fin, { dealId: deal.id, period: "2026-Q2", figures: { revenue: "160000000", ebitda: "24000000", interest: "6500000", principal_due: "12500000", total_debt: "240000000", current_assets: "210000000", current_liabilities: "150000000" } });
+            await submitPeriodFigures(fin, { dealId: deal.id, period: "2026-Q3", figures: { revenue: "130000000", ebitda: "15000000", interest: "6400000", principal_due: "12500000", total_debt: "235000000", current_assets: "190000000", current_liabilities: "150000000" }, note: "A large customer paused orders for six weeks (synthetic)." });
+            await prepareLenderReport(pa, { dealId: deal.id, period: "2026-Q2", commentary: "Trading in line with plan; both covenants met with headroom (synthetic)." });
+            await raiseGrievance(await ctxOf("owner@castings.example.test"), { category: "service", description: "We were not told the quarterly figures were due until the reminder arrived (synthetic sample complaint)." });
+          }
         }
       }
     }

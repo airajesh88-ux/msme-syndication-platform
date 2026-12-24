@@ -87,3 +87,14 @@ without one. Borrower users can also ask for an emailed one-time code.
     as finance2@arranger record the call-back. A payout to a partner needs a deal that came from the
     partner's lead and is fully disbursed; whoever creates it, or added the bank account, cannot
     approve it. Run the reconciliation from Finance.
+17. Monitoring: "CNC machining centre" is disbursed and in monitoring. Its Q3 figures broke the DSCR
+    covenant, so it has an alert and is on the watchlist. As portfolio@arranger, open it, then
+    Monitoring: see the results, close the alert with a note, and prepare a Q3 report. The Q2 report
+    waits for release: you cannot release your own; head@arranger can. As lender.credit@bank, see
+    the submissions and released reports under Portfolio. As accounts@castings, see the covenants
+    under Quarterly figures.
+18. Compliance: as owner@castings (or any lender or partner user), raise a complaint under
+    Complaints. As risk@arranger, open Compliance: handle complaints, screen a borrower (a person
+    named with "Sanctioned" or "Minister" gives a possible match to review), and download the
+    consent register. Management information (MIS) is under MIS for head, risk, finance,
+    structuring, portfolio and auditor.

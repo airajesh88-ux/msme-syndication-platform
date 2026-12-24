@@ -78,6 +78,12 @@ export const PERMISSIONS = {
   "nda.sign": { description: "Sign the non-disclosure agreement for a deal your organisation was offered", stepUp: true },
   "question.answer": { description: "Answer lender questions about your company's deal", stepUp: false },
   "term_sheet.accept": { description: "Accept the term sheet for your company's deal", stepUp: true },
+  "submission.make": { description: "Submit your company's periodic figures and documents", stepUp: false },
+  "grievance.raise": { description: "Raise a complaint and follow it", stepUp: false },
+  "grievance.manage": { description: "Handle complaints within their time limits", stepUp: false },
+  "screening.run": { description: "Run sanctions and PEP screening on a borrower and its people", stepUp: false },
+  "screening.review": { description: "Clear or confirm a possible sanctions or PEP match", stepUp: false },
+  "mis.view": { description: "View management dashboards", stepUp: false },
   "disbursement.confirm": { description: "Confirm your organisation's disbursement on a deal", stepUp: true },
   "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
@@ -97,7 +103,7 @@ interface RoleDef {
 
 export const READ_ONLY_PERMISSIONS: Permission[] = [
   "admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify",
-  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view", "consent.view", "lender.view", "lender.profile.view",
+  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view", "consent.view", "lender.view", "lender.profile.view", "mis.view",
 ];
 
 /** Roles and their seeded permissions (SPEC 5.3). Changes after seeding go through maker and checker. */
@@ -115,7 +121,7 @@ export const ROLES = {
   },
   credit_analyst: {
     orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
-    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign", "document.review", "consent.view", "lender.view", "underwriting.edit", "agency.assign"],
+    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign", "document.review", "consent.view", "lender.view", "underwriting.edit", "agency.assign", "screening.run"],
   },
   credit_officer: {
     orgType: "platform", name: "Credit officer", description: "Recommend and approve within delegated limit", privileged: true,
@@ -127,28 +133,28 @@ export const ROLES = {
   },
   credit_head: {
     orgType: "platform", name: "Credit head", description: "Propose credit policy changes; approve within higher limit", privileged: true,
-    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "control.view", "workflow.override", "task.view", "task.assign", "lender.view", "agency.assign", "fraud.clear"],
+    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "control.view", "workflow.override", "task.view", "task.assign", "lender.view", "agency.assign", "fraud.clear", "report.release", "mis.view"],
   },
   structuring_lead: {
     orgType: "platform", name: "Structuring lead", description: "Matching, teasers, deal room, allocations, term sheets", privileged: false,
-    permissions: ["deal.view", "borrower.view", "matching.manage", "deal_room.manage", "task.view", "task.assign", "lender.manage", "lender.view", "lender.profile.approve"],
+    permissions: ["deal.view", "borrower.view", "matching.manage", "deal_room.manage", "task.view", "task.assign", "lender.manage", "lender.view", "lender.profile.approve", "mis.view"],
   },
   portfolio_analyst: {
     orgType: "platform", name: "Portfolio analyst", description: "Monitoring, covenants, alerts, lender reports", privileged: false,
-    permissions: ["deal.view", "borrower.view", "monitoring.manage", "report.prepare", "report.release", "task.view", "task.assign"],
+    permissions: ["deal.view", "borrower.view", "monitoring.manage", "report.prepare", "report.release", "task.view", "task.assign", "mis.view"],
   },
   finance_ops: {
     orgType: "platform", name: "Finance operations", description: "Invoices, payouts as maker, reconciliations", privileged: true,
-    permissions: ["invoice.manage", "payout.create", "payout.approve", "bank_account.change", "recon.run", "task.view"],
+    permissions: ["invoice.manage", "payout.create", "payout.approve", "bank_account.change", "recon.run", "task.view", "mis.view"],
   },
   risk_compliance: {
     orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
     permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
-      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
+      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "grievance.manage", "screening.run", "screening.review", "mis.view"],
   },
   auditor: {
     orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,
-    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view", "consent.view", "lender.view"],
+    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view", "consent.view", "lender.view", "mis.view"],
   },
   support: {
     orgType: "platform", name: "Support", description: "Borrower and lender help; read-only view-as with a reason", privileged: false, readOnly: false,
@@ -156,17 +162,17 @@ export const ROLES = {
   },
   lender_admin: {
     orgType: "lender", name: "Lender admin", description: "Manages own lender organisation and profile", privileged: true,
-    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "nda.sign", "disbursement.confirm", "task.view"],
+    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "nda.sign", "disbursement.confirm", "task.view", "grievance.raise"],
   },
-  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "nda.sign", "disbursement.confirm", "task.view"] },
+  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "nda.sign", "disbursement.confirm", "task.view", "grievance.raise"] },
   lender_viewer: { orgType: "lender", name: "Lender viewer", description: "Read-only deal room access", privileged: false, readOnly: true, permissions: ["deal_room.view", "lender.profile.view", "task.view"] },
   borrower_admin: {
     orgType: "borrower", name: "Borrower admin", description: "Manages own company users, consents and documents", privileged: true,
-    permissions: ["org.users.manage", "document.upload", "document.sign", "consent.manage", "task.view", "lender_list.approve", "question.answer", "term_sheet.accept"],
+    permissions: ["org.users.manage", "document.upload", "document.sign", "consent.manage", "task.view", "lender_list.approve", "question.answer", "term_sheet.accept", "submission.make", "grievance.raise"],
   },
-  borrower_finance: { orgType: "borrower", name: "Borrower finance", description: "Uploads documents and answers tasks", privileged: false, permissions: ["document.upload", "task.view", "question.answer"] },
+  borrower_finance: { orgType: "borrower", name: "Borrower finance", description: "Uploads documents and answers tasks", privileged: false, permissions: ["document.upload", "task.view", "question.answer", "submission.make", "grievance.raise"] },
   guarantor: { orgType: "borrower", name: "Guarantor", description: "Sees only consents and documents they must sign", privileged: false, permissions: ["document.sign", "consent.manage"] },
-  partner_user: { orgType: "partner", name: "Partner user", description: "Refers leads and sees their status", privileged: false, permissions: ["lead.refer", "partner.agreement.sign", "task.view"] },
+  partner_user: { orgType: "partner", name: "Partner user", description: "Refers leads and sees their status", privileged: false, permissions: ["lead.refer", "partner.agreement.sign", "task.view", "grievance.raise"] },
   agency_user: { orgType: "agency", name: "Agency user", description: "Works assigned files and tasks", privileged: false, permissions: ["agency.task.work", "task.view"] },
 } as const satisfies Record<string, RoleDef>;
 

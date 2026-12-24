@@ -1,0 +1,77 @@
+import { notFound } from "next/navigation";
+import { hasPermissionInActiveOrg } from "@msme/authz";
+import { complianceView } from "@msme/core";
+import { ActionForm } from "@/components/action-form";
+import { AppShell } from "@/components/app-shell";
+import { Badge, btnSecondaryCls, Card, fmtDate, inputCls } from "@/components/ui";
+import { requireSession } from "@/lib/session";
+import { grievanceAction, reviewAction, screenAction } from "./actions";
+
+export default async function CompliancePage() {
+  const s = await requireSession();
+  const has = (p: string) => hasPermissionInActiveOrg(s.principal, p as never);
+  if (s.principal.activeOrgType !== "platform" || !has("control.view")) notFound();
+  const v = await complianceView(s.ctx);
+  const manage = has("grievance.manage");
+  const run = has("screening.run");
+  const review = has("screening.review");
+  const open = v.grievances.filter(({ g }) => g.status !== "resolved");
+  return (
+    <AppShell s={s}>
+      <div className="space-y-4">
+        <h1>Compliance</h1>
+        <Card title={`Complaints (${open.length} open)`}>
+          {v.grievances.length === 0 ? <p className="text-sm text-slate-600">No complaints.</p> : (
+            <table>
+              <thead><tr><th>Reference</th><th>From</th><th>Category</th><th>Complaint</th><th>Due</th><th>Status</th><th></th></tr></thead>
+              <tbody>{v.grievances.map(({ g, org }) => (
+                <tr key={g.id}>
+                  <td>{g.ref}</td><td>{org}</td><td>{g.category.replace("_", " ")}</td><td className="max-w-xs text-xs">{g.description}</td><td>{fmtDate(g.dueAt)}</td>
+                  <td><Badge tone={g.status === "resolved" ? "green" : g.status === "escalated" ? "red" : "amber"}>{g.status.replace("_", " ")}{g.escalationLevel ? ` (level ${g.escalationLevel})` : ""}</Badge>{g.resolution ? <div className="text-xs text-slate-500">{g.resolution}</div> : null}</td>
+                  <td>{manage && g.status !== "resolved" && (
+                    <ActionForm action={grievanceAction} submit="Save" submitClassName={btnSecondaryCls} className="flex flex-col gap-1">
+                      <input type="hidden" name="grievanceId" value={g.id} />
+                      <select name="status" className={inputCls} aria-label="Complaint status"><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select>
+                      <textarea name="resolution" rows={2} placeholder="Resolution sent to the complainant" aria-label="Resolution" className={`${inputCls} w-56`} />
+                    </ActionForm>
+                  )}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </Card>
+        <Card title="Sanctions and PEP screening">
+          <p className="mb-2 text-sm text-slate-600">Test lists only in the proof of concept: a name containing “Sanctioned” matches the sanctions list, and “Minister” or “PEP” the politically exposed persons list.</p>
+          {run && (
+            <ActionForm action={screenAction} submit="Screen borrower" className="mb-3 flex gap-2">
+              <select name="orgId" className={inputCls} aria-label="Borrower to screen">{v.borrowers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+            </ActionForm>
+          )}
+          {v.screenings.length === 0 ? <p className="text-sm text-slate-600">No screenings yet.</p> : (
+            <table>
+              <thead><tr><th>When</th><th>Borrower</th><th>Name screened</th><th>Result</th><th>Review</th></tr></thead>
+              <tbody>{v.screenings.map(({ s: sc, org }) => (
+                <tr key={sc.id}>
+                  <td>{fmtDate(sc.screenedAt)}</td><td>{org}</td><td>{sc.name}</td>
+                  <td>{sc.result === "clear" ? <Badge tone="green">Clear</Badge> : <><Badge tone="red">Possible match</Badge><div className="text-xs">{(sc.matches as { list: string; score: number }[]).map((m) => `${m.list} (${m.score})`).join(", ")}</div></>}</td>
+                  <td>{sc.reviewStatus === "pending" ? (review ? (
+                    <ActionForm action={reviewAction} submit="Record" submitClassName={btnSecondaryCls} className="flex flex-wrap gap-1">
+                      <input type="hidden" name="screeningId" value={sc.id} />
+                      <select name="decision" className={inputCls} aria-label="Screening decision"><option value="cleared">Cleared (false match)</option><option value="confirmed">Confirmed match</option></select>
+                      <input name="note" required minLength={10} placeholder="Basis" aria-label="Basis for decision" className={`${inputCls} w-40`} />
+                    </ActionForm>
+                  ) : <Badge tone="amber">Waiting for risk</Badge>) : sc.reviewStatus === "not_needed" ? "—" : <><Badge tone={sc.reviewStatus === "cleared" ? "green" : "red"}>{sc.reviewStatus}</Badge><div className="text-xs text-slate-500">{sc.reviewNote}</div></>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </Card>
+        {has("consent.view") && (
+          <Card title="Consent register">
+            <p className="text-sm">Every consent with its purpose, dates and the fingerprint of the text the borrower agreed to. <a className="text-blue-700 underline" href="/api/compliance/consents">Download the register (CSV)</a></p>
+          </Card>
+        )}
+      </div>
+    </AppShell>
+  );
+}

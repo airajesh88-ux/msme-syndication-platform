@@ -47,6 +47,9 @@ SPEC section 14 lists six decisions needed before a real launch. None blocks M0 
 - **The approved memo PDF is a plain text layout** written by the platform, kept write-once with its fingerprint. A designed template, digital signatures on the PDF and a full repayment schedule are for Phase 2.
 - **Field visit photos keep the location and time the phone reports**; the platform does not check them against the plant's address. A geofence check can be added once plant locations are recorded.
 - **Lender loops and re-matching wait for the deal room (M10).** In M3, lender and agency tasks are added to a deal by staff; lender drop-out ends the deal as "Dropped by lenders" rather than re-matching.
+- **Covenants are tested on quarterly figures the borrower types in.** Annualised debt to EBITDA uses the quarter's EBITDA times four. Tests on audited annual accounts, stock statements and drawing power wait for Phase 2, as do covenant waivers with lender consent.
+- **Sanctions and PEP screening uses test lists.** A licensed list provider (decision 5) replaces them; until then a name with "Sanctioned", "Minister" or "PEP" produces a possible match so the review flow can be tried.
+- **The complaints time limit (30 days) and escalation period (7 days)** are placeholders in Configuration until the grievance policy and any regulatory timeline are agreed.
 - **Sentry and OpenTelemetry are optional** until accounts exist; errors go to structured JSON logs.
 - **Mobile one-time codes** need a DLT-registered SMS provider, so borrowers use email codes in the PoC. Mobile numbers will be stored encrypted (FieldCrypto is in place).
 - **Upstash Redis not used yet.** Rate limits use Better Auth's database storage, so no extra account is needed for the PoC.
