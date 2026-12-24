@@ -111,7 +111,7 @@ test("onboarding: the borrower uploads a checklist document, the analyst accepts
   await page.getByRole("link", { name: new RegExp(dealCode) }).first().click().catch(() => undefined);
   const item = page.getByTestId("item-audited_financials");
   await item.locator('input[type="file"]').setInputFiles({ name: "audited-fy24.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% E2E synthetic accounts\n%%EOF\n") });
-  await item.getByRole("button", { name: "Upload" }).click();
+  await item.locator("button", { hasText: "Upload" }).click();
   await expect(page.getByTestId("item-audited_financials").getByText("waiting for review")).toBeVisible({ timeout: 15_000 });
 
   await signInFresh(page, "analyst@arranger.example.test");
