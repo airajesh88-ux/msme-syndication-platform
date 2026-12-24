@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ALL_ROLES } from "@msme/authz";
 import { DEAL_STATES } from "../workflow/definition";
+import { lenderProfileSchema, PROFILE_TEMPLATE } from "../lenders/profile-schema";
 
 /** Validation for each configuration item (SPEC 2.6). Money in integer paise as strings. */
 const paise = z.string().regex(/^\d+$/, "Amount in paise, digits only");
@@ -65,6 +66,14 @@ export const CONFIG_SCHEMAS = {
       default_referral_fee_bps: z.number().int().min(0).max(500),
     })
     .strict(),
+  lender_terms: z
+    .object({
+      default_fee_bps: z.number().int().min(0).max(500),
+      non_circumvention_months: z.number().int().min(6).max(60),
+      grant_days: z.number().int().min(1).max(365),
+    })
+    .strict(),
+  lender_profile_template: lenderProfileSchema,
   consent_validity: z.record(z.string(), z.number().int().min(1).max(3650)),
   document_checklists: z.record(
     z.string(),
@@ -197,6 +206,20 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     category: "Fees",
     schemaName: "mandate_terms",
     initial: { exclusivity_days: 90, validity_days: 180, default_referral_fee_bps: 25 },
+  },
+  {
+    key: "lenders.agreement_terms",
+    description: "Lender agreement: the arranger's fee from lenders, how long the non-circumvention lasts, and how long a deal room grant lasts",
+    category: "Fees",
+    schemaName: "lender_terms",
+    initial: { default_fee_bps: 50, non_circumvention_months: 24, grant_days: 30 },
+  },
+  {
+    key: "lenders.profile_template",
+    description: "The starting requirement profile offered to a new lender",
+    category: "Lenders",
+    schemaName: "lender_profile_template",
+    initial: PROFILE_TEMPLATE,
   },
   {
     key: "consent.validity_days",

@@ -31,6 +31,8 @@ import {
 } from "@msme/db";
 import { getAuth } from "../src/auth";
 import { completeDemoOnboarding } from "./demo-onboarding";
+import { seedLenders } from "./demo-lenders";
+export { seedLenders };
 
 export async function seedReference() {
   const db = getDb();
@@ -242,7 +244,8 @@ async function main() {
   const r = await seedSynthetic(password);
   const sample = await seedSampleDeals();
   const crm = await seedCrm();
-  console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r, ...sample, ...crm }));
+  const lenderSeed = await seedLenders();
+  console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r, ...sample, ...crm, ...lenderSeed }));
 }
 
 if (process.argv[1]?.endsWith("seed.ts")) {

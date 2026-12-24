@@ -4,3 +4,4 @@ export * from "./columns";
 export * from "./workflow";
 export * from "./crm";
 export * from "./onboarding";
+export * from "./lenders";

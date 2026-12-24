@@ -12,10 +12,11 @@ export default async function setup() {
   await c.end();
   const { runMigrations } = await import("@msme/db/migrate");
   await runMigrations();
-  const { seedCrm, seedReference, seedSynthetic } = await import("../scripts/seed");
+  const { seedCrm, seedLenders, seedReference, seedSynthetic } = await import("../scripts/seed");
   await seedReference();
   await seedSynthetic("Synthetic-Pass-2026!");
   await seedCrm();
+  await seedLenders();
   const { closeDb } = await import("@msme/db");
   await closeDb();
 }

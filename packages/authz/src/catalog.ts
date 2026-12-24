@@ -66,6 +66,11 @@ export const PERMISSIONS = {
   "consent.view": { description: "View the consent register and data pulls", stepUp: false },
   "partner.manage": { description: "Onboard referral partners and set their fee", stepUp: false },
   "partner.agreement.sign": { description: "Accept your organisation's referral agreement", stepUp: false },
+  "lender.manage": { description: "Onboard lenders, run their entity checks, issue agreements, suspend", stepUp: false },
+  "lender.view": { description: "View lenders, their agreements and requirement profiles", stepUp: false },
+  "lender.profile.view": { description: "View your own organisation's lender record and profile", stepUp: false },
+  "lender.profile.approve": { description: "Approve a lender's requirement profile change (checker)", stepUp: true },
+  "lender.agreement.sign": { description: "Sign your organisation's fee and non-circumvention agreement", stepUp: true },
   "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
 
@@ -84,7 +89,7 @@ interface RoleDef {
 
 export const READ_ONLY_PERMISSIONS: Permission[] = [
   "admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify",
-  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view", "consent.view",
+  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view", "consent.view", "lender.view", "lender.profile.view",
 ];
 
 /** Roles and their seeded permissions (SPEC 5.3). Changes after seeding go through maker and checker. */
@@ -93,16 +98,16 @@ export const ROLES = {
   platform_admin: {
     orgType: "platform", name: "Platform admin", description: "Users, organisations, technical settings", privileged: true,
     permissions: ["admin.access", "org.create", "org.update", "user.view", "user.invite", "user.deactivate", "user.force_signout", "user.mfa.reset",
-      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "control.view", "partner.manage", "audit.read",
+      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "control.view", "partner.manage", "lender.manage", "lender.view", "audit.read",
       "audit.verify", "security.view", "security.ip_allowlist.change", "system.health.view", "job.retry"],
   },
   relationship_manager: {
     orgType: "platform", name: "Relationship manager", description: "Leads, borrower contacts, deal creation, tasks", privileged: false,
-    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage", "document.review", "consent.view"],
+    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage", "document.review", "consent.view", "lender.view"],
   },
   credit_analyst: {
     orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
-    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign", "document.review", "consent.view"],
+    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign", "document.review", "consent.view", "lender.view"],
   },
   credit_officer: {
     orgType: "platform", name: "Credit officer", description: "Recommend and approve within delegated limit", privileged: true,
@@ -114,11 +119,11 @@ export const ROLES = {
   },
   credit_head: {
     orgType: "platform", name: "Credit head", description: "Propose credit policy changes; approve within higher limit", privileged: true,
-    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "control.view", "workflow.override", "task.view", "task.assign"],
+    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "control.view", "workflow.override", "task.view", "task.assign", "lender.view"],
   },
   structuring_lead: {
     orgType: "platform", name: "Structuring lead", description: "Matching, teasers, deal room, allocations, term sheets", privileged: false,
-    permissions: ["deal.view", "borrower.view", "matching.manage", "deal_room.manage", "task.view", "task.assign"],
+    permissions: ["deal.view", "borrower.view", "matching.manage", "deal_room.manage", "task.view", "task.assign", "lender.manage", "lender.view", "lender.profile.approve"],
   },
   portfolio_analyst: {
     orgType: "platform", name: "Portfolio analyst", description: "Monitoring, covenants, alerts, lender reports", privileged: false,
@@ -131,11 +136,11 @@ export const ROLES = {
   risk_compliance: {
     orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
     permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
-      "control.manage", "control.view", "consent.view", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
+      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
   },
   auditor: {
     orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,
-    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view", "consent.view"],
+    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view", "consent.view", "lender.view"],
   },
   support: {
     orgType: "platform", name: "Support", description: "Borrower and lender help; read-only view-as with a reason", privileged: false, readOnly: false,
@@ -143,10 +148,10 @@ export const ROLES = {
   },
   lender_admin: {
     orgType: "lender", name: "Lender admin", description: "Manages own lender organisation and profile", privileged: true,
-    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "task.view"],
+    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "task.view"],
   },
-  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "task.view"] },
-  lender_viewer: { orgType: "lender", name: "Lender viewer", description: "Read-only deal room access", privileged: false, readOnly: true, permissions: ["deal_room.view", "task.view"] },
+  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "task.view"] },
+  lender_viewer: { orgType: "lender", name: "Lender viewer", description: "Read-only deal room access", privileged: false, readOnly: true, permissions: ["deal_room.view", "lender.profile.view", "task.view"] },
   borrower_admin: {
     orgType: "borrower", name: "Borrower admin", description: "Manages own company users, consents and documents", privileged: true,
     permissions: ["org.users.manage", "document.upload", "document.sign", "consent.manage", "task.view"],
@@ -172,6 +177,7 @@ export const CHECKER_PERMISSION: Record<string, Permission> = {
   "invitation.privileged": "user.role.approve",
   "role_matrix.change": "role.matrix.approve",
   "config.change": "config.approve",
+  "lender_profile.change": "lender.profile.approve",
 };
 
 /** Second factor rules by organisation type (SPEC 5.2). */

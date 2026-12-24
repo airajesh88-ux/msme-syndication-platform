@@ -8,6 +8,11 @@ export function workspaceLinks(p: Principal) {
     if (has("lead.manage")) out.push({ key: "leads", href: "/staff/leads", label: "Leads" });
     if (has("deal.view")) out.push({ key: "deals", href: "/staff/deals", label: "Deals" });
     if (has("partner.manage")) out.push({ key: "partners", href: "/staff/partners", label: "Partners" });
+    if (has("lender.view")) out.push({ key: "lenders", href: "/staff/lenders", label: "Lenders" });
+  }
+  if (p.activeOrgType === "lender" && has("lender.profile.view")) {
+    out.push({ key: "onboarding", href: "/lender/onboarding", label: "Onboarding" });
+    out.push({ key: "profile", href: "/lender/profile", label: "Requirement profile" });
   }
   if (p.activeOrgType === "borrower") {
     const admin = p.memberships.some((m) => m.orgId === p.activeOrgId && m.roleKey === "borrower_admin");

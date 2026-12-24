@@ -29,3 +29,4 @@ export * from "./onboarding/company";
 export * from "./onboarding/pulls";
 export * from "./documents/storage";
 export * from "./documents/service";
+export * from "./lenders";

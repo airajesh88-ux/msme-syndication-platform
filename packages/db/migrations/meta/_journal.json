@@ -71,6 +71,20 @@
       "when": 1798084420061,
       "tag": "0009_onboarding_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798086466608,
+      "tag": "0010_lenders",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798086504040,
+      "tag": "0011_lenders_rls",
+      "breakpoints": true
     }
   ]
 }

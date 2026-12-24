@@ -49,3 +49,7 @@ without one. Borrower users can also ask for an emailed one-time code.
     accept or send back each file on the deal page, and run the KYC checks. The deal cannot move to
     Analysis until every required document is accepted and every promoter and director is verified.
     A data pull without a current consent is refused; see Admin, Consent register.
+11. Lenders: as lender.admin@nbfc, open Onboarding and sign the waiting agreement (Neha is the
+    verified signatory). As lender.admin@bank, open Requirement profile and propose a change; as
+    structuring@arranger, open Lenders, Demo Bank Ltd, and approve or send it back. A lender sees
+    no deal until its agreement is signed and a deal is shared with it.

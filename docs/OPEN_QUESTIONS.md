@@ -24,6 +24,10 @@ SPEC section 14 lists six decisions needed before a real launch. None blocks M0 
 - **Virus scanning uses a test scanner** that recognises the standard EICAR test file. A ClamAV service or a cloud scanner plugs into the same interface.
 - **KYC, KYB, GST and bureau checks use test adapters** (decision 5). They work only on synthetic PANs and GSTINs.
 - **Promoter and director KYC runs on the company's identity-check consent**, with the admin confirming that those people agreed; a personal bureau check needs the person's own consent, given while signed in. The legal opinion (decision 1) should confirm this split.
+- **Lender entity and signatory checks run on the lender's onboarding**, not on a consent record: the lender is a business counterparty giving its own details. Counsel should confirm (decision 1).
+- **Lender agreement terms are placeholders**: 0.50% fee from lenders where their policy allows it, 24 months' non-circumvention, both in Configuration. The real agreement needs a lawyer.
+- **Deal room grants exist from M6** so the "no signed agreement, no deals" rule is enforced now; the NDA, teaser and grant screens arrive in M10.
+- **Lender profile checkers** are the structuring lead and risk and compliance. Change this in the role matrix if a different checker is wanted.
 - **Lender loops and re-matching wait for the deal room (M10).** In M3, lender and agency tasks are added to a deal by staff; lender drop-out ends the deal as "Dropped by lenders" rather than re-matching.
 - **Sentry and OpenTelemetry are optional** until accounts exist; errors go to structured JSON logs.
 - **Mobile one-time codes** need a DLT-registered SMS provider, so borrowers use email codes in the PoC. Mobile numbers will be stored encrypted (FieldCrypto is in place).

@@ -9,6 +9,7 @@ import { activeConsentTx, CONSENT_PURPOSES, type ConsentPurpose } from "./consen
 let kyc: KycAdapter = new MockKycAdapter();
 let gst: GstAdapter = new MockGstAdapter();
 let bureau: BureauAdapter = new MockBureauAdapter();
+export const kycAdapter = () => kyc;
 export function setDataAdapters(a: { kyc?: KycAdapter; gst?: GstAdapter; bureau?: BureauAdapter }) {
   if (a.kyc) kyc = a.kyc;
   if (a.gst) gst = a.gst;
