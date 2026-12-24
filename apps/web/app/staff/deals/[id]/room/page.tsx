@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { DomainError, roomStaffView, STATE_LABELS, type DealState } from "@msme/core";
+import { DomainError, roomStaffView, STATE_LABELS, termsChangeView, type DealState } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { allocateAction, dropAction, matchAction, releaseAction, shareAction, shortlistAction, teaserAction, termSheetAction } from "./actions";
+import { allocateAction, approveTermsAction, dropAction, matchAction, releaseAction, shareAction, shortlistAction, teaserAction, termSheetAction } from "./actions";
 
 const STATUS: Record<string, string> = {
   shortlisted: "Waiting for the borrower",
@@ -30,6 +30,8 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   });
   const canMatch = hasPermissionInActiveOrg(s.principal, "matching.manage");
   const canRoom = hasPermissionInActiveOrg(s.principal, "deal_room.manage");
+  const terms = await termsChangeView(s.ctx, id);
+  const canApproveCredit = hasPermissionInActiveOrg(s.principal, "memo.approve");
   const hidden = <input type="hidden" name="dealId" value={id} />;
   const results = (r.run?.results ?? []) as Result[];
   const onDeal = new Set(r.list.map((l) => l.dl.lenderId));
@@ -157,6 +159,20 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
                 </tbody>
               </table>
             </ActionForm>
+          )}
+          {terms.drift.length > 0 && (
+            <div className="mt-3" data-testid="terms-drift">
+              <Alert tone={terms.signedOff ? "success" : "warn"}>
+                Credit approved a {terms.approvedTenor}-month tenor. {terms.drift.map((a) => `${a.lender}: ${a.tenorMonths} months`).join("; ")}.{" "}
+                {terms.signedOff ? `Signed off by credit ${fmtDate(terms.signedOffAt)}.` : "The term sheet waits for a credit approver to sign off the changed terms."}
+              </Alert>
+              {!terms.signedOff && canApproveCredit && (
+                <ActionForm action={approveTermsAction} submit="Sign off the changed terms" className="mt-2 space-y-2">
+                  {hidden}
+                  <Field label="Why the changed terms are acceptable"><textarea name="note" rows={2} required minLength={10} className={inputCls} /></Field>
+                </ActionForm>
+              )}
+            </div>
           )}
           {canRoom && r.allocatedPaise === r.deal.amountPaise && <div className="mt-3"><ActionForm action={termSheetAction} submit="Issue the term sheet">{hidden}</ActionForm></div>}
           {r.termSheets.map((t) => (

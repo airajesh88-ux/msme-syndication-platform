@@ -269,6 +269,11 @@ export async function issueTermSheet(ctx: RequestContext, dealId: string) {
     if (total !== deal.amountPaise) throw new DomainError("NOT_FULLY_ALLOCATED", `Allocations cover ₹${crore(total)} crore of ₹${crore(deal.amountPaise)} crore`);
     const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`coalesce(max(version_no), 0)::int` }).from(termSheets).where(eq(termSheets.dealId, dealId));
     const allocations = alloc.map((r) => ({ lender: r.name, lenderOrgId: r.c.lenderOrgId, amountPaise: String(r.c.allocatedPaise), rateBps: r.c.rateBps, tenorMonths: r.c.tenorMonths, conditions: r.c.conditions }));
+    // Lenders' terms that move outside what credit approved go back to credit first (role review CR-6).
+    const drift = termsDrift(deal.tenorMonths, allocations);
+    if (drift.length && deal.termsApprovalHash !== termsHash(allocations)) {
+      throw new DomainError("TERMS_CHANGED", `Credit approved a ${deal.tenorMonths}-month tenor; ${drift.map((a) => `${a.lender} committed ${a.tenorMonths} months`).join(", ")}. A credit approver must sign off the changed terms first.`);
+    }
     const body = [
       `Indicative term sheet ${deal.code}, version ${n + 1}`,
       `Facility: ${deal.loanType} of ₹${crore(deal.amountPaise)} crore${deal.tenorMonths ? ` over ${deal.tenorMonths} months` : ""}.`,
@@ -570,4 +575,60 @@ export async function outreachGateTx(tx: Tx, dealId: string) {
 export async function termSheetGateTx(tx: Tx, dealId: string) {
   const [ts] = await tx.select({ id: termSheets.id }).from(termSheets).where(and(eq(termSheets.dealId, dealId), eq(termSheets.status, "accepted")));
   if (!ts) throw new DomainError("TERM_SHEET_NOT_ACCEPTED", "The borrower has not accepted a term sheet yet");
+}
+
+// ---- Changes after credit approval (role review CR-6) ----
+
+type Allocation = { lender: string; lenderOrgId: string; amountPaise: string; rateBps: number; tenorMonths: number; conditions: string | null };
+
+/** Allocations whose tenor differs from the tenor credit approved. */
+export function termsDrift(approvedTenor: number | null, allocations: Allocation[]) {
+  return approvedTenor ? allocations.filter((a) => a.tenorMonths !== approvedTenor) : [];
+}
+
+/** Fingerprint of the allocations credit signed off, so any later change needs a new sign-off. */
+export function termsHash(allocations: Allocation[]) {
+  const key = allocations.map((a) => [a.lenderOrgId, a.amountPaise, a.rateBps, a.tenorMonths]).sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+  return sha256(JSON.stringify(key));
+}
+
+async function currentAllocationsTx(tx: Tx, dealId: string): Promise<Allocation[]> {
+  const rows = await tx.select({ c: commitments, name: organizations.name }).from(commitments).innerJoin(organizations, eq(organizations.id, commitments.lenderOrgId)).where(and(eq(commitments.dealId, dealId), eq(commitments.status, "firm")));
+  return rows.filter((r) => (r.c.allocatedPaise ?? 0n) > 0n).map((r) => ({ lender: r.name, lenderOrgId: r.c.lenderOrgId, amountPaise: String(r.c.allocatedPaise), rateBps: r.c.rateBps, tenorMonths: r.c.tenorMonths, conditions: r.c.conditions }));
+}
+
+/** What the term sheet would change against the approved terms, for the deal room page. */
+export async function termsChangeView(ctx: RequestContext, dealId: string) {
+  return read(ctx, "deal.view", async (tx) => {
+    const { deal } = await dealState(tx, dealId);
+    const allocations = await currentAllocationsTx(tx, dealId);
+    const drift = termsDrift(deal.tenorMonths, allocations);
+    return { approvedTenor: deal.tenorMonths, drift, signedOff: drift.length > 0 && deal.termsApprovalHash === termsHash(allocations), signedOffAt: deal.termsApprovedAt };
+  });
+}
+
+/**
+ * A credit approver signs off lender terms that differ from the approved tenor. Same rules as a
+ * credit approval: within delegated limit, fresh second factor, never the deal's originator.
+ */
+export async function approveTermChanges(ctx: RequestContext, input: { dealId: string; note: string }) {
+  if ((input.note ?? "").trim().length < 10) throw new DomainError("REASON_REQUIRED", "Say why the changed terms are acceptable, in at least 10 characters");
+  return act(
+    ctx,
+    "memo.approve",
+    async (tx) => {
+      const { deal } = await dealState(tx, input.dealId);
+      return { amountPaise: deal.amountPaise, originatedBy: deal.createdBy ?? deal.ownerUserId };
+    },
+    async (tx) => {
+      const { deal } = await dealState(tx, input.dealId);
+      const allocations = await currentAllocationsTx(tx, input.dealId);
+      const drift = termsDrift(deal.tenorMonths, allocations);
+      if (!drift.length) throw new DomainError("NOTHING_CHANGED", "The lenders' terms match the approved tenor; nothing to sign off");
+      const hash = termsHash(allocations);
+      await tx.update(deals).set({ termsApprovalHash: hash, termsApprovedBy: ctx.principal.userId, termsApprovedAt: new Date(), updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(deals.id, deal.id));
+      await writeAudit(tx, actorOf(ctx), { action: "credit.terms_change_approved", entityType: "deal", entityId: deal.id, after: { approvedTenor: deal.tenorMonths, drift: drift.map((a) => ({ lender: a.lender, tenorMonths: a.tenorMonths })), hash, note: input.note.trim() } });
+      return { ok: true, drift: drift.length };
+    },
+  );
 }

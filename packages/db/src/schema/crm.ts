@@ -14,6 +14,11 @@ export const referralPartners = pgTable("referral_partners", {
   code: text("code").notNull().unique(),
   status: text("status").notNull().default("pending_agreement"), // pending_agreement | active | suspended
   feeBps: integer("fee_bps").notNull(),
+  /** Identity check and sanctions screening before any payout (role review CMP-5): pending | verified | failed */
+  kycStatus: text("kyc_status").notNull().default("pending"),
+  kycCheckedBy: uuid("kyc_checked_by"),
+  kycCheckedAt: timestamp("kyc_checked_at", { withTimezone: true }),
+  kycNote: text("kyc_note"),
   ...auditColumns(),
 });
 

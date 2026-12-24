@@ -23,6 +23,10 @@ export const deals = pgTable(
     sector: text("sector"),
     /** After a decline: when the arranger may look at the borrower again. */
     revisitOn: text("revisit_on"),
+    /** Credit's sign-off on lender terms that differ from the approved tenor (role review CR-6). */
+    termsApprovalHash: text("terms_approval_hash"),
+    termsApprovedBy: uuid("terms_approved_by"),
+    termsApprovedAt: timestamp("terms_approved_at", { withTimezone: true }),
     ...auditColumns(),
   },
   (t) => [index("deals_borrower_idx").on(t.borrowerOrgId), check("deals_amount_positive", sql`${t.amountPaise} > 0`)],

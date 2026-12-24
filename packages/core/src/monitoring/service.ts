@@ -13,6 +13,7 @@ import {
   lenderReports,
   monitoringAlerts,
   organizations,
+  referralPartners,
   persons,
   screenings,
   slaTimers,
@@ -431,7 +432,8 @@ export async function complianceView(ctx: RequestContext) {
     const g = await tx.select({ g: grievances, org: organizations.name }).from(grievances).innerJoin(organizations, eq(organizations.id, grievances.orgId)).orderBy(desc(grievances.createdAt));
     const sc = await tx.select({ s: screenings, org: organizations.name }).from(screenings).innerJoin(organizations, eq(organizations.id, screenings.orgId)).orderBy(desc(screenings.screenedAt)).limit(200);
     const borrowers = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations).where(eq(organizations.type, "borrower")).orderBy(organizations.name);
-    return { grievances: g, screenings: sc, borrowers };
+    const partners = await tx.select({ id: referralPartners.id, code: referralPartners.code, name: organizations.name, kycStatus: referralPartners.kycStatus, kycCheckedAt: referralPartners.kycCheckedAt, kycNote: referralPartners.kycNote }).from(referralPartners).innerJoin(organizations, eq(organizations.id, referralPartners.orgId)).orderBy(organizations.name);
+    return { grievances: g, screenings: sc, borrowers, partners };
   });
 }
 

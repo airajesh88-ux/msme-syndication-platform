@@ -304,6 +304,9 @@ export async function createReferralPayout(ctx: RequestContext, input: { dealId:
   return act(ctx, "payout.create", {}, async (tx) => {
     const c = (await payoutCandidatesTx(tx)).find((x) => x.dealId === input.dealId);
     if (!c) throw new DomainError("NOT_DUE", "No referral fee is due on this deal (not fully disbursed, no accepted partner agreement, or already created)");
+    // Role review CMP-5: a partner is identity-checked and screened before it can be paid.
+    const [partner] = await tx.select({ kycStatus: referralPartners.kycStatus }).from(referralPartners).where(eq(referralPartners.orgId, c.partnerOrgId));
+    if (partner?.kycStatus !== "verified") throw new DomainError("PARTNER_NOT_VERIFIED", `${c.partnerName} has not passed its identity check and screening yet; risk and compliance records it under Partners`);
     if (!c.payeeId) throw new DomainError("NO_PAYEE", `Add ${c.partnerName} as a payee with a confirmed bank account first`);
     const [acct] = await tx.select().from(bankAccounts).where(and(eq(bankAccounts.payeeId, c.payeeId), eq(bankAccounts.status, "active")));
     if (!acct) throw new DomainError("NO_ACCOUNT", "The payee has no confirmed bank account");

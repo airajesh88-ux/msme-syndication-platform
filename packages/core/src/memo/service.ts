@@ -10,6 +10,7 @@ import { notifyOrg } from "../crm/notify";
 import { getStorage } from "../documents/storage";
 import { MEMO_FORMATS } from "../lenders/profile-schema";
 import { bestCover, dealFacts } from "../underwriting/service";
+import { repaymentSchedule, scheduleByYear } from "../underwriting/schedule";
 import { platformOrgId } from "../workflow/config";
 import { buildFigures, changedFigures, DEFAULT_SECTIONS, figuresHash, fillText, findDeviations, FORMAT_SECTIONS, verifySections, type CreditPolicy, type Deviation, type Figure, type Section } from "./figures";
 import { simplePdf } from "./pdf";
@@ -257,7 +258,12 @@ export async function memoView(ctx: RequestContext, dealId: string) {
     const facts = { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
     const canVote = evaluate(ctx.principal, "credit.vote", facts);
     const canApprove = evaluate(ctx.principal, "memo.approve", facts);
+    // Repayment schedule at the underwriting rate assumption (role review CR-2).
+    const assumptions = (await getEffectiveConfigTx(tx, "underwriting.assumptions"))?.value as { proposed_rate_pct?: number } | undefined;
+    const rateBps = Math.round((assumptions?.proposed_rate_pct ?? 11) * 100);
+    const schedule = deal.tenorMonths ? { rateBps, tenorMonths: deal.tenorMonths, years: scheduleByYear(repaymentSchedule({ amountPaise: deal.amountPaise, rateBps, tenorMonths: deal.tenorMonths }).rows) } : null;
     return {
+      schedule,
       deal, state: wf.state, figures, deviations, policy, versions, latest, changes, decisions, meeting, votes, committee,
       canPrepare: evaluate(ctx.principal, "memo.prepare").allowed && ["analysis", "diligence", "memo_draft"].includes(wf.state),
       canVote: canVote.allowed || canVote.code === "STEP_UP_REQUIRED", canApprove: canApprove.allowed || canApprove.code === "STEP_UP_REQUIRED",

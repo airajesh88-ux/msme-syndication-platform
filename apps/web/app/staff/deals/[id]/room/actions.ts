@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { allocate, dropLender, issueTermSheet, releaseAnswer, runMatching, sendTeasers, shareInRoom, shortlistLenders } from "@msme/core";
+import { allocate, approveTermChanges, dropLender, issueTermSheet, releaseAnswer, runMatching, sendTeasers, shareInRoom, shortlistLenders } from "@msme/core";
 import { runAction, str } from "@/lib/actions";
 
 const refresh = (id: string) => revalidatePath(`/staff/deals/${id}/room`);
@@ -43,4 +43,9 @@ export async function termSheetAction(_: unknown, fd: FormData) {
 export async function dropAction(_: unknown, fd: FormData) {
   const id = str(fd, "dealId");
   return done(id, await runAction((ctx) => dropLender(ctx, { dealLenderId: str(fd, "dealLenderId"), reason: str(fd, "reason") }), "Lender taken off the deal."));
+}
+
+export async function approveTermsAction(_: unknown, fd: FormData) {
+  const id = str(fd, "dealId");
+  return done(id, await runAction((ctx) => approveTermChanges(ctx, { dealId: id, note: str(fd, "note") }), "Changed terms signed off."));
 }

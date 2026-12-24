@@ -12,12 +12,20 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { auditColumns, id, paise } from "./columns";
 import { authUser } from "./auth";
 
 export const ORG_TYPES = ["platform", "borrower", "lender", "partner", "agency"] as const;
 export type OrgType = (typeof ORG_TYPES)[number];
+
+/** A promoter group: borrowers under common control, whose exposure is added up (role review CR-1). */
+export const borrowerGroups = pgTable("borrower_groups", {
+  id: id(),
+  name: text("name").notNull().unique(),
+  ...auditColumns(),
+});
 
 export const organizations = pgTable(
   "organizations",
@@ -27,6 +35,8 @@ export const organizations = pgTable(
     name: text("name").notNull(),
     status: text("status").notNull().default("active"), // active | suspended
     isSynthetic: boolean("is_synthetic").notNull().default(true),
+    /** Borrowers only: the promoter group it belongs to, if any. */
+    groupId: uuid("group_id").references((): AnyPgColumn => borrowerGroups.id),
     ...auditColumns(),
   },
   (t) => [check("organizations_type_chk", sql`${t.type} in ('platform','borrower','lender','partner','agency')`)],

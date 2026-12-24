@@ -5,7 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Badge, btnSecondaryCls, Card, fmtDate, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { grievanceAction, reviewAction, screenAction } from "./actions";
+import { grievanceAction, partnerCheckAction, reviewAction, screenAction } from "./actions";
 
 export default async function CompliancePage() {
   const s = await requireSession();
@@ -40,6 +40,24 @@ export default async function CompliancePage() {
             </table>
           )}
         </Card>
+        <Card title="Referral partners: identity check and screening">
+          <p className="mb-2 text-sm text-slate-600">A partner is paid only after its registration and bank documents are checked and its name is screened.</p>
+          <ul className="space-y-2 text-sm" data-testid="partner-checks">
+            {v.partners.map((p) => (
+              <li key={p.id} className="rounded border border-slate-200 p-2">
+                <div className="flex flex-wrap items-center gap-2"><strong>{p.name}</strong> <span className="text-slate-500">{p.code}</span> <Badge tone={p.kycStatus === "verified" ? "green" : p.kycStatus === "failed" ? "red" : "amber"}>{p.kycStatus}</Badge>{p.kycCheckedAt && <span className="text-xs text-slate-500">{fmtDate(p.kycCheckedAt)}</span>}</div>
+                {review && p.kycStatus !== "verified" && (
+                  <ActionForm action={partnerCheckAction} submit="Record" submitClassName={btnSecondaryCls} className="mt-2 flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="partnerId" value={p.id} />
+                    <select name="decision" className={`${inputCls} w-36`}><option value="verified">Verified</option><option value="failed">Failed</option></select>
+                    <input name="note" required minLength={10} placeholder="What was checked" className={`${inputCls} w-80`} />
+                  </ActionForm>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+
         <Card title="Sanctions and PEP screening">
           <p className="mb-2 text-sm text-slate-600">Test lists only in the proof of concept: a name containing “Sanctioned” matches the sanctions list, and “Minister” or “PEP” the politically exposed persons list.</p>
           {run && (

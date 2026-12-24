@@ -57,6 +57,16 @@ export default async function MemoPage({ params, searchParams }: { params: Promi
           )}
         </Card>
 
+        {m.schedule && (
+          <Card title={`Repayment schedule · equal monthly principal over ${m.schedule.tenorMonths} months at ${m.schedule.rateBps / 100}%`}>
+            <table className="w-full text-sm" data-testid="schedule">
+              <thead><tr className="text-left text-slate-500"><th>Year</th><th>Principal</th><th>Interest</th><th>Outstanding at year end</th></tr></thead>
+              <tbody>{m.schedule.years.map((y) => <tr key={y.year} className="border-t border-slate-100"><td>{y.year}</td><td>{fmtPaise(y.principalPaise)}</td><td>{fmtPaise(y.interestPaise)}</td><td>{fmtPaise(y.closingPaise)}</td></tr>)}</tbody>
+            </table>
+            <p className="mt-1 text-xs text-slate-500">Interest uses the underwriting rate assumption in Configuration; each lender&apos;s own rate is on the term sheet.</p>
+          </Card>
+        )}
+
         <Card title={`Deviations from credit policy (${memoDeviations.length})`}>
           {memoDeviations.length === 0 ? <p className="text-sm text-slate-600">None. The deal is inside credit policy.</p> : (
             <ul className="list-disc pl-5 text-sm" data-testid="deviations">{memoDeviations.map((d) => <li key={d.key}>{d.text}</li>)}</ul>

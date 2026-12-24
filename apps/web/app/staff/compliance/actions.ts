@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { reviewScreening, screenBorrower, updateGrievance } from "@msme/core";
+import { checkPartner, reviewScreening, screenBorrower, updateGrievance } from "@msme/core";
 import { runAction, str } from "@/lib/actions";
 
 const done = <T,>(r: T & { ok: boolean }) => {
@@ -18,4 +18,8 @@ export async function screenAction(_: unknown, fd: FormData) {
 }
 export async function reviewAction(_: unknown, fd: FormData) {
   return done(await runAction((ctx) => reviewScreening(ctx, { screeningId: str(fd, "screeningId"), decision: str(fd, "decision") as "cleared" | "confirmed", note: str(fd, "note") }), "Decision recorded."));
+}
+
+export async function partnerCheckAction(_: unknown, fd: FormData) {
+  return done(await runAction((ctx) => checkPartner(ctx, { partnerId: str(fd, "partnerId"), decision: str(fd, "decision") as "verified" | "failed", note: str(fd, "note") }), "Recorded."));
 }

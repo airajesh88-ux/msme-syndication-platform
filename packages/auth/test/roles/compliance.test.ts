@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, desc, eq, sql } from "drizzle-orm";
 import * as core from "@msme/core";
-import { borrowerOnboarding, clearException, complianceView, consentRegisterCsv, giveConsent, onboardPartner, raiseGrievance, recordControlTest, reviewScreening, runJob, savePerson, screenBorrower } from "@msme/core";
+import { borrowerOnboarding, checkPartner, clearException, complianceView, consentRegisterCsv, giveConsent, onboardPartner, raiseGrievance, recordControlTest, reviewScreening, runJob, savePerson, screenBorrower } from "@msme/core";
 import { closeDb, consents, dataAccessEvents, exceptions, getDb, grievances, referralPartners, screenings } from "@msme/db";
 import { A, CASTINGS, PLATFORM, ctxFor, gap, newOrg, newUser, orgId, refused, show } from "./_fixtures";
 import type { RequestContext } from "@msme/core";
@@ -85,10 +85,16 @@ describe("Compliance: AML, consent, complaints and independent control testing",
     expect(view.dataRequests).toBeDefined();
   });
 
-  gap("CMP-5", "a referral partner is identity-checked and screened before it can be paid", async () => {
+  it("a referral partner is identity-checked and screened by risk and compliance before it can be paid", async () => {
     const pr = await onboardPartner(await ctxFor(A.admin), { newOrgName: "Compliance Partner CA (synthetic)", feeBps: 25 });
     const [row] = await getDb().select().from(referralPartners).where(eq(referralPartners.id, pr.id));
-    expect(row).toHaveProperty("kycStatus");
+    expect(row!.kycStatus).toBe("pending");
+    await refused(checkPartner(await ctxFor(A.head), { partnerId: pr.id, decision: "verified", note: "Credit head cannot record this" }), "NO_PERMISSION");
+    await checkPartner(await ctxFor(A.risk), { partnerId: pr.id, decision: "verified", note: "Registration certificate and cancelled cheque seen; name screened clean" });
+    const [after] = await getDb().select().from(referralPartners).where(eq(referralPartners.id, pr.id));
+    expect(after!.kycStatus).toBe("verified");
+    const listed = await onboardPartner(await ctxFor(A.admin), { newOrgName: "Minister Associates (synthetic)", feeBps: 25 });
+    await refused(checkPartner(await ctxFor(A.risk), { partnerId: listed.id, decision: "verified", note: "Looks fine to me" }), "REASON_REQUIRED");
   });
 
   gap("CMP-6", "support can start a time-limited, read-only view-as with a reason, which the user is told about", () => {

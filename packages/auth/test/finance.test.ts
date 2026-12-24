@@ -86,7 +86,7 @@ beforeAll(async () => {
   // The deal came from a referral partner with an accepted agreement (fee 0.25%).
   const [po] = await db.insert(organizations).values({ type: "partner", name: `Finance Partner CA ${stamp} (synthetic)`, isSynthetic: true }).returning();
   partnerOrg = po!.id;
-  const [rp] = await db.insert(referralPartners).values({ orgId: po!.id, code: `RP-F${stamp % 100000}`, feeBps: 25, status: "active" }).returning();
+  const [rp] = await db.insert(referralPartners).values({ orgId: po!.id, code: `RP-F${stamp % 100000}`, feeBps: 25, status: "active", kycStatus: "verified" }).returning();
   await db.insert(referralAgreements).values({ partnerId: rp!.id, orgId: po!.id, docVersion: 1, feeBps: 25, body: "t", sha256: "t", status: "accepted", acceptedAt: new Date() });
   await db.insert(leads).values({ code: `LD-F${stamp % 100000}`, companyName: "Finance Castings", contactName: "X", sector: "Castings and forgings", turnoverBand: "₹25–100 crore", requestedAmountPaise: 5_000_000_000n, source: "partner", partnerId: rp!.id, partnerOrgId: po!.id, status: "converted", dealId });
   const platform = await orgId("Arranger Platform (demo)");

@@ -6,9 +6,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import * as core from "@msme/core";
-import { allocate, issueTermSheet, openCommittee, saveMemo, signNda, submitCommitment, transitionDeal } from "@msme/core";
-import { closeDb, commitments, dealLenders, deals, getDb, lenders, memoDecisions, organizations, scores } from "@msme/db";
-import { A, ctxFor, demoDeal, forceState, gap, refused, stateOf } from "./_fixtures";
+import { allocate, approveTermChanges, groupExposure, issueTermSheet, memoView, openCommittee, repaymentSchedule, saveMemo, setBorrowerGroup, signNda, submitCommitment, termsChangeView, transitionDeal } from "@msme/core";
+import { closeDb, commitments, dealLenders, deals, getDb, lenders, memoDecisions, scores } from "@msme/db";
+import { A, CASTINGS, ctxFor, demoDeal, forceState, gap, orgId, refused, stateOf } from "./_fixtures";
 
 afterAll(() => closeDb());
 
@@ -58,7 +58,7 @@ describe("Head of Credit: policy, limits and the decision record", () => {
     await refused(transitionDeal(await ctxFor(A.analyst), { dealId: d.id, to: "in_approval" }), "MEMO_NOT_VERIFIED", "MEMO_MISSING");
   }, 120_000);
 
-  gap("CR-6", "a term sheet on a longer tenor than credit approved is refused until credit re-approves", async () => {
+  it("a term sheet on a longer tenor than credit approved is refused until credit signs off the change", async () => {
     const d = await demoDeal("Credit tenor drift", { amountRupees: 25_000_000, toRoom: true });
     const db = getDb();
     const [bank] = await db.select().from(lenders).where(eq(lenders.code, "LN-BANK1"));
@@ -69,17 +69,44 @@ describe("Head of Credit: policy, limits and the decision record", () => {
     await allocate(await ctxFor(A.structuring), { dealId: d.id, allocations: [{ commitmentId: c!.id, amountRupees: 25_000_000 }] });
     const [deal] = await db.select().from(deals).where(eq(deals.id, d.id));
     expect(deal!.tenorMonths).toBe(60);
-    await refused(issueTermSheet(await ctxFor(A.structuring), d.id), "TERMS_CHANGED", "CREDIT_REAPPROVAL");
+    await refused(issueTermSheet(await ctxFor(A.structuring), d.id), "TERMS_CHANGED");
+    await refused(approveTermChanges(await ctxFor(A.structuring), { dealId: d.id, note: "Structuring cannot sign this off" }), "NO_PERMISSION");
+    await approveTermChanges(await ctxFor(A.head), { dealId: d.id, note: "Ten-year tenor acceptable given the asset life and guarantees" });
+    const view = await termsChangeView(await ctxFor(A.head), d.id);
+    expect(view.signedOff).toBe(true);
+    await expect(issueTermSheet(await ctxFor(A.structuring), d.id)).resolves.toBeDefined();
   }, 180_000);
 
-  gap("CR-1", "borrowers can be linked into a promoter group, so exposure is added up across the group", async () => {
-    const [o] = await getDb().select().from(organizations).limit(1);
-    expect(o).toHaveProperty("groupId");
+  it("borrowers can be linked into a promoter group, and exposure is added up across the group", async () => {
+    const analyst = await ctxFor(A.analyst);
+    const castings = await orgId(CASTINGS);
+    const textiles = await orgId("Shakti Textiles (synthetic)");
+    await setBorrowerGroup(analyst, { orgId: castings, groupName: "Sharma family group (synthetic)" });
+    await setBorrowerGroup(analyst, { orgId: textiles, groupName: "SHARMA FAMILY GROUP (synthetic)" });
+    const alone = await groupExposure(analyst, textiles);
+    expect(alone.group?.name).toBe("Sharma family group (synthetic)");
+    expect(alone.members.map((m) => m.id).sort()).toEqual([castings, textiles].sort());
+    const sum = alone.members.reduce((t, m) => t + m.amountPaise, 0n);
+    expect(alone.totalPaise).toBe(sum);
+    expect(alone.totalPaise).toBeGreaterThan(0n);
+    await refused(setBorrowerGroup(await ctxFor(A.rm), { orgId: castings, groupName: "RM cannot" }), "NO_PERMISSION");
+    await setBorrowerGroup(analyst, { orgId: textiles, groupName: "" });
+    expect((await groupExposure(analyst, textiles)).group).toBeNull();
   });
 
-  gap("CR-2", "the approved memo and term sheet carry a repayment schedule", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.repaymentSchedule ?? c.buildSchedule)).toBe("function");
+  it("the memo carries a repayment schedule in whole paise, matching a hand-worked example", async () => {
+    // ₹12 lakh at 12% over 12 months, equal principal: ₹1 lakh a month, interest ₹78,000 in total.
+    const s = repaymentSchedule({ amountPaise: 120_000_000n, rateBps: 1200, tenorMonths: 12 });
+    expect(s.rows).toHaveLength(12);
+    expect(s.rows[0]).toMatchObject({ principalPaise: 10_000_000n, interestPaise: 1_200_000n, instalmentPaise: 11_200_000n });
+    expect(s.totals).toEqual({ principalPaise: 120_000_000n, interestPaise: 7_800_000n });
+    expect(s.rows.at(-1)!.closingPaise).toBe(0n);
+    // A remainder that does not divide evenly goes into the last instalment.
+    const odd = repaymentSchedule({ amountPaise: 100n, rateBps: 0, tenorMonths: 3 });
+    expect(odd.rows.map((r) => r.principalPaise)).toEqual([33n, 33n, 34n]);
+    const m = await memoView(await ctxFor(A.head), inApproval.id);
+    expect(m.schedule?.tenorMonths).toBe(60);
+    expect(m.schedule!.years).toHaveLength(5);
   });
 
   gap("CR-7", "a covenant breach can be waived with the lenders' consent, on the record", () => {

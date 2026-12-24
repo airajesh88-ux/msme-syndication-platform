@@ -5,6 +5,7 @@ import { writeAudit } from "@msme/audit";
 import {
   agencyAssignments,
   attachments,
+  borrowerGroups,
   borrowerProfiles,
   collaterals,
   crossChecks,
@@ -555,7 +556,9 @@ export async function underwritingView(ctx: RequestContext, dealId: string) {
     const files = await tx.select().from(attachments).where(eq(attachments.dealId, dealId));
     const agencies = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations).where(and(eq(organizations.type, "agency"), eq(organizations.status, "active")));
     const mappings = await tx.select().from(spreadMappings).where(eq(spreadMappings.orgId, f.deal.borrowerOrgId));
+    const group = await groupExposureTx(tx, f.deal.borrowerOrgId);
     return {
+      group,
       deal: f.deal, state: f.state, statements: f.statements.sort((a, b) => b.fiscalYear.localeCompare(a.fiscalYear)), ratios: f.ratios, vintageYears: f.vintageYears, bureauScore: f.bureauScore,
       pillars: pillars ?? DEFAULT_PILLARS, assessments: f.pillars, pillarAverage: f.pillarAverage, collaterals: f.collaterals, cover: f.collaterals.length ? bestCover(f) : null,
       scores: latestScores.rows as unknown as (typeof scores.$inferSelect & { role: string; scorecard_key: string; config_version_no: number | null; computed_at: Date })[],
@@ -574,4 +577,53 @@ export async function readAttachment(ctx: RequestContext, attachmentId: string) 
     await writeAudit(tx, actorOf(ctx), { action: "attachment.read", entityType: "attachment", entityId: a.id, after: { filename: a.filename } });
     return { bytes, filename: a.filename, contentType: a.contentType };
   });
+}
+
+// ---- Promoter groups (role review CR-1) ----
+
+const groupSchema = z.object({ orgId: z.string().uuid(), groupName: z.string().trim().max(160) });
+
+/** Links a borrower to a promoter group by name (created on first use); an empty name unlinks it. */
+export async function setBorrowerGroup(ctx: RequestContext, raw: z.input<typeof groupSchema>) {
+  const input = groupSchema.parse(raw);
+  return act(ctx, "underwriting.edit", {}, async (tx) => {
+    const [org] = await tx.select().from(organizations).where(eq(organizations.id, input.orgId)).for("update");
+    if (!org || org.type !== "borrower") throw new DomainError("NOT_FOUND", "Borrower not found");
+    let groupId: string | null = null;
+    if (input.groupName) {
+      const [existing] = await tx.select().from(borrowerGroups).where(sql`lower(${borrowerGroups.name}) = lower(${input.groupName})`);
+      groupId = existing?.id ?? (await tx.insert(borrowerGroups).values({ name: input.groupName, createdBy: ctx.principal.userId }).returning())[0]!.id;
+    }
+    await tx.update(organizations).set({ groupId, updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(organizations.id, org.id));
+    await writeAudit(tx, actorOf(ctx), { action: "borrower.group_set", entityType: "organization", entityId: org.id, before: { groupId: org.groupId }, after: { groupId, groupName: input.groupName || null } });
+    return { groupId };
+  });
+}
+
+const LIVE_STATES = ["lead", "qualified", "mandated", "onboarding", "analysis", "diligence", "memo_draft", "in_approval", "approved", "outreach", "lender_review", "term_sheet_signed", "closing", "disbursed", "monitoring", "renewal_due"];
+
+/** Total of live deals across every borrower in the same promoter group (or the borrower alone). */
+export async function groupExposureTx(tx: Tx, borrowerOrgId: string) {
+  const [org] = await tx.select({ groupId: organizations.groupId }).from(organizations).where(eq(organizations.id, borrowerOrgId));
+  const groupId = org?.groupId ?? null;
+  const members = groupId ? (await tx.select({ id: organizations.id, name: organizations.name }).from(organizations).where(eq(organizations.groupId, groupId))) : [{ id: borrowerOrgId, name: "" }];
+  const ids = members.map((m) => m.id);
+  const rows = (
+    await tx
+      .select({ borrower_org_id: deals.borrowerOrgId, deals: sql<number>`count(*)::int`, amount: sql<string>`coalesce(sum(${deals.amountPaise}), 0)::text` })
+      .from(deals)
+      .innerJoin(workflowInstances, and(eq(workflowInstances.entityType, "deal"), eq(workflowInstances.entityId, deals.id)))
+      .where(and(inArray(deals.borrowerOrgId, ids), inArray(workflowInstances.state, LIVE_STATES)))
+      .groupBy(deals.borrowerOrgId)
+  ).map((r) => ({ ...r, borrower_org_id: r.borrower_org_id as string }));
+  const [group] = groupId ? await tx.select().from(borrowerGroups).where(eq(borrowerGroups.id, groupId)) : [];
+  return {
+    group: group ? { id: group.id, name: group.name } : null,
+    members: members.map((m) => ({ ...m, deals: rows.find((r) => r.borrower_org_id === m.id)?.deals ?? 0, amountPaise: BigInt(rows.find((r) => r.borrower_org_id === m.id)?.amount ?? "0") })),
+    totalPaise: rows.reduce((t, r) => t + BigInt(r.amount), 0n),
+  };
+}
+
+export async function groupExposure(ctx: RequestContext, borrowerOrgId: string) {
+  return read(ctx, "deal.view", (tx) => groupExposureTx(tx, borrowerOrgId));
 }

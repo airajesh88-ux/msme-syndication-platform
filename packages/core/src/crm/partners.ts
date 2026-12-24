@@ -6,6 +6,7 @@ import { leads, organizations, referralAgreements, referralPartners, type Tx } f
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
 import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { mockScreen } from "../monitoring/service";
 import { notifyOrg } from "./notify";
 import { referralAgreementText, sha256 } from "./documents";
 
@@ -137,5 +138,26 @@ export async function acceptPartnerAgreement(ctx: RequestContext, raw: z.input<t
     await tx.update(referralPartners).set({ status: "active", updatedAt: now, updatedBy: ctx.principal.userId }).where(and(eq(referralPartners.id, a.partnerId), eq(referralPartners.status, "pending_agreement")));
     await writeAudit(tx, actorOf(ctx), { action: "partner.agreement_accepted", entityType: "referral_agreement", entityId: a.id, after: { sha256: a.sha256, name: input.fullName, method: "mock_esign" } });
     return { ok: true };
+  });
+}
+
+// ---- Partner identity check and screening before payouts (role review CMP-5) ----
+
+const partnerCheckSchema = z.object({ partnerId: z.string().uuid(), decision: z.enum(["verified", "failed"]), note: z.string().trim().min(10, "Describe what was checked, in at least 10 characters").max(2000) });
+
+/**
+ * Risk and compliance records the partner's identity check (registration and bank documents seen)
+ * and the sanctions and PEP screening of its name. A possible match needs a fuller note to clear.
+ */
+export async function checkPartner(ctx: RequestContext, raw: z.input<typeof partnerCheckSchema>) {
+  const input = partnerCheckSchema.parse(raw);
+  return act(ctx, "screening.review", {}, async (tx) => {
+    const [row] = await tx.select({ p: referralPartners, name: organizations.name }).from(referralPartners).innerJoin(organizations, eq(organizations.id, referralPartners.orgId)).where(eq(referralPartners.id, input.partnerId)).for("update", { of: referralPartners });
+    if (!row) throw new DomainError("NOT_FOUND", "Partner not found");
+    const matches = mockScreen(row.name);
+    if (matches.length && input.decision === "verified" && input.note.length < 30) throw new DomainError("REASON_REQUIRED", "The name is a possible sanctions or PEP match; explain in at least 30 characters why it is cleared");
+    await tx.update(referralPartners).set({ kycStatus: input.decision, kycCheckedBy: ctx.principal.userId, kycCheckedAt: new Date(), kycNote: input.note, updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(referralPartners.id, row.p.id));
+    await writeAudit(tx, actorOf(ctx), { action: "partner.checked", entityType: "referral_partner", entityId: row.p.id, before: { kycStatus: row.p.kycStatus }, after: { kycStatus: input.decision, screeningMatches: matches.length, note: input.note } });
+    return { kycStatus: input.decision, screeningMatches: matches };
   });
 }

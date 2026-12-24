@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { addCollateral, assignAgency, clearFraudFlag, decideAgencyReport, importSpread, LINE_KEYS, recordFieldVisit, runFraudChecks, runGapAnalysis, runScorecards, saveMappings, savePillar, saveStatement, setDealTerms, VISIT_CHECKLIST } from "@msme/core";
+import { addCollateral, assignAgency, clearFraudFlag, decideAgencyReport, importSpread, LINE_KEYS, recordFieldVisit, runFraudChecks, setBorrowerGroup, runGapAnalysis, runScorecards, saveMappings, savePillar, saveStatement, setDealTerms, VISIT_CHECKLIST } from "@msme/core";
 import { runAction, str } from "@/lib/actions";
 
 const refresh = (id: string) => revalidatePath(`/staff/deals/${id}/underwriting`);
@@ -87,4 +87,9 @@ export async function scoreAction(_: unknown, fd: FormData) {
 export async function gapAction(_: unknown, fd: FormData) {
   const id = str(fd, "dealId");
   return done(id, await runAction(async (ctx) => (await runGapAnalysis(ctx, id)).tasksMade, "Gap analysis done. Any gap that can be closed is now a task."));
+}
+
+export async function groupAction(_: unknown, fd: FormData) {
+  const id = str(fd, "dealId");
+  return done(id, await runAction((ctx) => setBorrowerGroup(ctx, { orgId: str(fd, "orgId"), groupName: str(fd, "groupName") }), "Saved."));
 }

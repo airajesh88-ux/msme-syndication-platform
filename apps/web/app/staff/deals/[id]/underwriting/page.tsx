@@ -7,7 +7,7 @@ import { AppShell } from "@/components/app-shell";
 import { Badge, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
 import { SECTORS } from "../../../leads/labels";
-import { assignAgencyAction, clearFlagAction, collateralAction, decideAgencyAction, fraudAction, gapAction, importAction, mappingAction, pillarAction, scoreAction, statementAction, termsAction } from "./actions";
+import { assignAgencyAction, clearFlagAction, collateralAction, decideAgencyAction, fraudAction, gapAction, importAction, mappingAction, pillarAction, scoreAction, statementAction, termsAction, groupAction } from "./actions";
 import { VisitForm } from "./visit-form";
 import { visitAction } from "./actions";
 
@@ -42,6 +42,20 @@ export default async function UnderwritingPage({ params }: { params: Promise<{ i
               {hidden}
               <Field label="Tenor (months)"><input name="tenorMonths" type="number" min={1} max={360} required defaultValue={u.deal.tenorMonths ?? ""} className={`${inputCls} w-32`} /></Field>
               <Field label="Sector"><select name="sector" defaultValue={u.deal.sector ?? ""} className={inputCls}>{SECTORS.map((x) => <option key={x}>{x}</option>)}</select></Field>
+            </ActionForm>
+          )}
+        </Card>
+
+        <Card title={u.group.group ? `Promoter group · ${u.group.group.name}` : "Promoter group"}>
+          <p className="mb-2 text-sm">Live exposure across the group: <strong data-testid="group-exposure">{fmtPaise(u.group.totalPaise)}</strong></p>
+          {u.group.group && (
+            <ul className="mb-2 text-sm">{u.group.members.map((m) => <li key={m.id}>{m.name}: {m.deals} live deal(s), {fmtPaise(m.amountPaise)}</li>)}</ul>
+          )}
+          {can && (
+            <ActionForm action={groupAction} submit="Save group" className="flex flex-wrap items-end gap-3">
+              {hidden}
+              <input type="hidden" name="orgId" value={u.deal.borrowerOrgId} />
+              <Field label="Group name" hint="Borrowers under common control share one name; leave empty to unlink"><input name="groupName" defaultValue={u.group.group?.name ?? ""} className={inputCls} /></Field>
             </ActionForm>
           )}
         </Card>
