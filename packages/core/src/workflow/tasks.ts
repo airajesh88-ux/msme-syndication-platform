@@ -93,7 +93,7 @@ export async function releaseTask(ctx: RequestContext, taskId: string) {
 }
 
 /** Tasks that finish only when their own action happens (for example signing the letter), never by "Mark done". */
-export const ACTION_COMPLETED_TASKS = ["sign_mandate"];
+export const ACTION_COMPLETED_TASKS = ["sign_mandate", "upload_financials", "promoter_kyc"];
 
 const completeSchema = z.object({ taskId: z.string().uuid(), note: z.string().trim().min(3, "Write a short note on what was done").max(2000) });
 

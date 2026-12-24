@@ -25,6 +25,7 @@ import {
 } from "@msme/core";
 import { closeDb, controlRuns, devOutbox, exceptions, getDb, slaTimers, tasks, workflowTransitions, workflowInstances } from "@msme/db";
 import { ctxFor, orgId, userId } from "./helpers";
+import { completeDemoOnboarding } from "../scripts/demo-onboarding";
 
 afterAll(() => closeDb());
 
@@ -74,6 +75,11 @@ async function stateOf(dealId: string) {
 async function finishRequired(dealId: string) {
   const state = await stateOf(dealId);
   let done = 0;
+  if (state === "onboarding") {
+    // Analysis waits for the document checklist and identity checks.
+    await completeDemoOnboarding(dealId, "Precision Castings Pvt Ltd (synthetic)");
+    done += 1;
+  }
   if (state === "qualified") {
     // A deal is mandated only with a signed mandate letter.
     const letter = await sendMandateLetter(await ctx(E.rm), dealId);

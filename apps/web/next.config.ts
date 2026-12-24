@@ -8,6 +8,8 @@ const config: NextConfig = {
   serverExternalPackages: ["pg"],
   poweredByHeader: false,
   typedRoutes: false,
+  // Document uploads are capped at 4 MB in the service (Vercel's request limit is 4.5 MB).
+  experimental: { serverActions: { bodySizeLimit: "5mb" } },
   async headers() {
     // Static security headers; the nonce-based CSP is set per request in proxy.ts.
     return [

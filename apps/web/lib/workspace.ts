@@ -9,7 +9,13 @@ export function workspaceLinks(p: Principal) {
     if (has("deal.view")) out.push({ key: "deals", href: "/staff/deals", label: "Deals" });
     if (has("partner.manage")) out.push({ key: "partners", href: "/staff/partners", label: "Partners" });
   }
-  if (p.activeOrgType === "borrower" && has("document.sign")) out.push({ key: "mandates", href: "/borrower/mandates", label: "Mandate letters" });
+  if (p.activeOrgType === "borrower") {
+    const admin = p.memberships.some((m) => m.orgId === p.activeOrgId && m.roleKey === "borrower_admin");
+    if (admin) out.push({ key: "company", href: "/borrower/company", label: "Company" });
+    if (has("consent.manage")) out.push({ key: "consents", href: "/borrower/consents", label: "Consents" });
+    if (has("document.upload")) out.push({ key: "documents", href: "/borrower/documents", label: "Documents" });
+    if (has("document.sign")) out.push({ key: "mandates", href: "/borrower/mandates", label: "Mandate letters" });
+  }
   if (has("task.view")) out.push({ key: "tasks", href: "/tasks", label: "Tasks" });
   return out;
 }

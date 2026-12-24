@@ -30,6 +30,7 @@ import {
   type OrgType,
 } from "@msme/db";
 import { getAuth } from "../src/auth";
+import { completeDemoOnboarding } from "./demo-onboarding";
 
 export async function seedReference() {
   const db = getDb();
@@ -173,6 +174,7 @@ export async function seedSampleDeals() {
     created++;
     for (const to of STAGE_PATH.slice(1, STAGE_PATH.indexOf(d.stage) + 1)) {
       const [wf] = await db.select().from(workflowInstances).where(eq(workflowInstances.entityId, deal.id));
+      if (wf!.state === "onboarding") await completeDemoOnboarding(deal.id, d.borrower);
       if (wf!.state === "qualified") {
         const letter = await sendMandateLetter(rm, deal.id);
         const signer = d.borrower.startsWith("Shakti") ? "owner@textiles.example.test" : "owner@castings.example.test";

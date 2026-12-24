@@ -44,3 +44,8 @@ without one. Borrower users can also ask for an emailed one-time code.
    take it under Leads, answer the checklist, and convert it into a deal (choose Precision Castings).
    Send the mandate letter from the deal. As owner@castings, sign it under Mandate letters and do the
    profile task under Tasks. As rm, move the deal to Mandated. The partner sees "Became a deal".
+10. Onboarding: as owner@castings, look at Company, Consents and Documents. Deal DL-1001 shows a
+    finished checklist. For a deal at "Borrower onboarding", upload under Documents; as analyst,
+    accept or send back each file on the deal page, and run the KYC checks. The deal cannot move to
+    Analysis until every required document is accepted and every promoter and director is verified.
+    A data pull without a current consent is refused; see Admin, Consent register.

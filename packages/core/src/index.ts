@@ -24,3 +24,8 @@ export * from "./crm/documents";
 export * from "./crm/partners";
 export * from "./crm/leads";
 export * from "./crm/mandates";
+export * from "./onboarding/consents";
+export * from "./onboarding/company";
+export * from "./onboarding/pulls";
+export * from "./documents/storage";
+export * from "./documents/service";

@@ -62,6 +62,8 @@ export const PERMISSIONS = {
   "consent.manage": { description: "Give and withdraw consents", stepUp: false },
   "task.view": { description: "View own tasks", stepUp: false },
   "lead.refer": { description: "Refer leads", stepUp: false },
+  "document.review": { description: "Accept or reject documents a borrower uploaded", stepUp: false },
+  "consent.view": { description: "View the consent register and data pulls", stepUp: false },
   "partner.manage": { description: "Onboard referral partners and set their fee", stepUp: false },
   "partner.agreement.sign": { description: "Accept your organisation's referral agreement", stepUp: false },
   "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
@@ -82,7 +84,7 @@ interface RoleDef {
 
 export const READ_ONLY_PERMISSIONS: Permission[] = [
   "admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify",
-  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view",
+  "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view", "consent.view",
 ];
 
 /** Roles and their seeded permissions (SPEC 5.3). Changes after seeding go through maker and checker. */
@@ -96,11 +98,11 @@ export const ROLES = {
   },
   relationship_manager: {
     orgType: "platform", name: "Relationship manager", description: "Leads, borrower contacts, deal creation, tasks", privileged: false,
-    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage"],
+    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage", "document.review", "consent.view"],
   },
   credit_analyst: {
     orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
-    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign"],
+    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign", "document.review", "consent.view"],
   },
   credit_officer: {
     orgType: "platform", name: "Credit officer", description: "Recommend and approve within delegated limit", privileged: true,
@@ -129,11 +131,11 @@ export const ROLES = {
   risk_compliance: {
     orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
     permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
-      "control.manage", "control.view", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
+      "control.manage", "control.view", "consent.view", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
   },
   auditor: {
     orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,
-    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view"],
+    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view", "consent.view"],
   },
   support: {
     orgType: "platform", name: "Support", description: "Borrower and lender help; read-only view-as with a reason", privileged: false, readOnly: false,

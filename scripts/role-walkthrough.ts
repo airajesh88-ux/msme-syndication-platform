@@ -61,6 +61,7 @@ const PAGES = [
   "/admin/roles", "/admin/config", "/admin/flags", "/admin/audit", "/admin/security", "/admin/health",
   "/admin/controls", "/admin/exceptions", "/admin/kris", "/staff/deals", "/staff/deals/:deal", "/tasks",
   "/staff/leads", "/staff/leads/:lead", "/staff/partners", "/borrower/mandates",
+  "/borrower/company", "/borrower/consents", "/borrower/documents", "/admin/consents",
 ];
 
 function verdict(r: { status: number; location: string | null; text: string }) {

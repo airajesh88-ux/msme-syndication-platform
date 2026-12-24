@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { DomainError, getDeal, listDealMandates, STATE_LABELS, taskTargets, type DealState } from "@msme/core";
+import { borrowerOnboarding, dealDocuments, DomainError, getDeal, listDealMandates, STATE_LABELS, taskTargets, type DealState } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { addTaskAction, sendMandateAction, transitionAction } from "../actions";
+import { addTaskAction, pullAction, reviewDocAction, sendMandateAction, transitionAction } from "../actions";
+import { docStatus } from "../../../borrower/documents/status";
 import { stateTone } from "../state-tone";
 
 export default async function DealPage({ params }: { params: Promise<{ id: string }> }) {
@@ -22,6 +23,12 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const canAssign = hasPermissionInActiveOrg(s.principal, "task.assign");
   const [targets, mandates] = await Promise.all([canAssign ? taskTargets(s.ctx, id) : Promise.resolve([]), listDealMandates(s.ctx, id)]);
   const canSendMandate = hasPermissionInActiveOrg(s.principal, "deal.create");
+  const ONBOARDING_ON = ["onboarding", "analysis", "diligence", "memo_draft", "in_approval", "approved", "outreach", "lender_review", "term_sheet_signed", "closing"];
+  const showOnboarding = ONBOARDING_ON.includes(d.wf.state) && hasPermissionInActiveOrg(s.principal, "borrower.view");
+  const [ob, docs] = showOnboarding ? await Promise.all([borrowerOnboarding(s.ctx, d.deal.borrowerOrgId), dealDocuments(s.ctx, d.deal.id)]) : [null, null];
+  const canPull = hasPermissionInActiveOrg(s.principal, "data.pull");
+  const canReview = hasPermissionInActiveOrg(s.principal, "document.review");
+  const activeConsent = (purpose: string, personId?: string) => ob?.consents.find((c) => c.purpose === purpose && c.status === "active" && new Date(c.expiresAt) > new Date() && (personId ? c.subjectPersonId === personId : !c.subjectPersonId));
   const state = d.wf.state as DealState;
   const usable = d.moves.filter((m) => m.allowed);
   const refused = d.moves.filter((m) => !m.allowed);
@@ -96,6 +103,67 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
                 </ActionForm>
               </div>
             )}
+          </Card>
+        )}
+
+        {ob && docs && (
+          <Card title="Borrower onboarding">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <h3 className="text-sm font-semibold">Identity checks</h3>
+                {!ob.profile ? <p className="text-sm text-slate-600">The borrower has not entered its company record yet.</p> : (
+                  <ul className="mt-1 space-y-2 text-sm">
+                    <li>
+                      {ob.profile.legalName} · PAN ending {ob.profile.panLast4 ?? "—"} · KYB <Badge tone={ob.profile.kybStatus === "verified" ? "green" : ob.profile.kybStatus === "not_started" ? "slate" : "amber"}>{ob.profile.kybStatus.replace("_", " ")}</Badge>
+                      {canPull && ob.profile.kybStatus !== "verified" && (
+                        <ActionForm action={pullAction} submit="Run KYB check" submitClassName={btnSecondaryCls} className="mt-1"><input type="hidden" name="dealId" value={d.deal.id} /><input type="hidden" name="kind" value="kyc_company" /><input type="hidden" name="target" value={d.deal.borrowerOrgId} /></ActionForm>
+                      )}
+                    </li>
+                    {ob.people.map((p) => (
+                      <li key={p.id}>
+                        {p.fullName} ({[p.isPromoter && "promoter", p.isDirector && "director", p.isGuarantor && "guarantor"].filter(Boolean).join(", ")}) · KYC <Badge tone={p.kycStatus === "verified" ? "green" : p.kycStatus === "not_started" ? "slate" : "amber"}>{p.kycStatus.replace("_", " ")}</Badge>
+                        {canPull && (
+                          <div className="mt-1 flex flex-wrap gap-2">
+                            {p.kycStatus !== "verified" && <ActionForm action={pullAction} submit="Run KYC" submitClassName={btnSecondaryCls}><input type="hidden" name="dealId" value={d.deal.id} /><input type="hidden" name="kind" value="kyc_person" /><input type="hidden" name="target" value={p.id} /></ActionForm>}
+                            {(p.isGuarantor || p.isPromoter) && <ActionForm action={pullAction} submit={activeConsent("bureau_pull", p.id) ? "Bureau check" : "Bureau check (no consent yet)"} submitClassName={btnSecondaryCls}><input type="hidden" name="dealId" value={d.deal.id} /><input type="hidden" name="kind" value="bureau" /><input type="hidden" name="target" value={p.id} /></ActionForm>}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <h3 className="mt-3 text-sm font-semibold">Consents</h3>
+                <ul className="text-xs">
+                  {["kyc_verification", "gst_pull", "bank_statement_analysis", "share_with_lenders"].map((k) => {
+                    const c = activeConsent(k);
+                    return <li key={k}>{k.replace(/_/g, " ")}: {c ? `given, until ${fmtDate(c.expiresAt)}` : "not given"}</li>;
+                  })}
+                </ul>
+                {canPull && ob.profile?.gstin && <ActionForm action={pullAction} submit="Fetch GST data" submitClassName={btnSecondaryCls} className="mt-2"><input type="hidden" name="dealId" value={d.deal.id} /><input type="hidden" name="kind" value="gst" /><input type="hidden" name="target" value={d.deal.borrowerOrgId} /></ActionForm>}
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold">Documents ({docs.rows.filter((r) => r.done).length} of {docs.rows.length} accepted{docs.complete ? ", all required done" : ""})</h3>
+                <ul className="mt-1 space-y-2 text-sm">
+                  {docs.rows.map((r) => {
+                    const st = docStatus(r);
+                    const flags = (r.current?.tamperFlags ?? []) as { code: string; detail: string; severity: string }[];
+                    return (
+                      <li key={r.item.key}>
+                        {r.item.title}{!r.item.required && " (optional)"} <Badge tone={st.tone}>{st.label}</Badge>
+                        {r.current && <div className="text-xs text-slate-500">v{r.current.docVersion} {r.current.filename}{r.current.scanStatus === "clean" && <> · <a className="text-blue-700 underline" href={`/api/documents/${r.current.id}`}>open</a></>} · SHA-256 {r.current.sha256.slice(0, 12)}…</div>}
+                        {flags.length > 0 && <ul className="text-xs text-amber-800">{flags.map((f) => <li key={f.code}>Check: {f.detail}</li>)}</ul>}
+                        {canReview && r.doc && r.current?.scanStatus === "clean" && r.doc.reviewStatus === "pending" && (
+                          <div className="mt-1 flex flex-wrap gap-2">
+                            <ActionForm action={reviewDocAction} submit="Accept" submitClassName={btnSecondaryCls}><input type="hidden" name="dealId" value={d.deal.id} /><input type="hidden" name="documentId" value={r.doc.id} /><input type="hidden" name="decision" value="accepted" /></ActionForm>
+                            <ActionForm action={reviewDocAction} submit="Send back" submitClassName={btnSecondaryCls} className="flex gap-1"><input type="hidden" name="dealId" value={d.deal.id} /><input type="hidden" name="documentId" value={r.doc.id} /><input type="hidden" name="decision" value="rejected" /><input name="note" required minLength={5} placeholder="What to fix" aria-label="What to fix" className={`${inputCls} w-40`} /></ActionForm>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
           </Card>
         )}
 

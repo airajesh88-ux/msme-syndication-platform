@@ -91,3 +91,37 @@ test("the borrower's admin signs the mandate letter and does its profile task; t
   await page.getByRole("button", { name: "Move to Mandated" }).click();
   await expect(page.getByRole("button", { name: "Move to Borrower onboarding" })).toBeVisible({ timeout: 15_000 });
 });
+
+test("onboarding: the borrower uploads a checklist document, the analyst accepts it, and the deal waits for the rest", async ({ page }) => {
+  await signInFresh(page, "rm@arranger.example.test");
+  await page.goto("/tasks");
+  const pack = page.getByTestId("task").filter({ hasText: dealCode }).filter({ hasText: "onboarding pack" });
+  await pack.getByLabel("What was done").fill("Pack sent");
+  await pack.getByRole("button", { name: "Mark done" }).click();
+  await expect(page.getByTestId("task").filter({ hasText: dealCode }).filter({ hasText: "onboarding pack" })).toHaveCount(0, { timeout: 15_000 });
+  await page.goto(dealUrl);
+  await page.getByRole("button", { name: "Move to Borrower onboarding" }).click();
+  await expect(page.getByRole("heading", { name: "Borrower onboarding" })).toBeVisible({ timeout: 15_000 });
+
+  await db.query("delete from auth_session where user_id = (select id from auth_user where email = $1)", ["accounts@castings.example.test"]);
+  await page.context().clearCookies();
+  await signInPassword(page, "accounts@castings.example.test");
+  await page.waitForURL(/\/borrower/);
+  await page.goto("/borrower/documents");
+  await page.getByRole("link", { name: new RegExp(dealCode) }).first().click().catch(() => undefined);
+  const item = page.getByTestId("item-audited_financials");
+  await item.locator('input[type="file"]').setInputFiles({ name: "audited-fy24.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% E2E synthetic accounts\n%%EOF\n") });
+  await item.getByRole("button", { name: "Upload" }).click();
+  await expect(page.getByTestId("item-audited_financials").getByText("waiting for review")).toBeVisible({ timeout: 15_000 });
+
+  await signInFresh(page, "analyst@arranger.example.test");
+  await page.goto(dealUrl);
+  const row = page.locator("li").filter({ hasText: "Audited financial statements" }).filter({ has: page.getByRole("button", { name: "Accept" }) });
+  await row.getByRole("button", { name: "Accept" }).click();
+  await expect(page.locator("li").filter({ hasText: "Audited financial statements" }).getByText("accepted").first()).toBeVisible({ timeout: 15_000 });
+
+  await signInFresh(page, "rm@arranger.example.test");
+  await page.goto(dealUrl);
+  await page.getByRole("button", { name: "Move to Analysis" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Onboarding is not finished" })).toBeVisible({ timeout: 15_000 });
+});

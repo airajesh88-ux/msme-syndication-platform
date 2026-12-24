@@ -5,6 +5,8 @@ import { writeAudit } from "@msme/audit";
 import { authUser, deals, mandateLetters, organizations, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
 import { act, actorOf, DomainError, logDenial, read, type RequestContext } from "../context";
 import { platformOrgId, workflowConfig } from "./config";
+import { checklistStatusTx } from "../documents/service";
+import { borrowerProfiles, persons } from "@msme/db";
 import { findTransition, isDealState, STATE_LABELS, TERMINAL_STATES, transitionsFrom, type DealState, type TransitionDef } from "./definition";
 
 export const LOAN_TYPES = ["Term loan", "Working capital", "Machinery finance", "Supply chain finance", "Refinance"] as const;
@@ -238,6 +240,11 @@ export async function transitionDeal(ctx: RequestContext, raw: z.input<typeof tr
         // A legal document: no override.
         if (!signed) throw new DomainError("MANDATE_NOT_SIGNED", "The borrower has not signed a mandate letter yet");
       }
+      if (wf.state === "onboarding" && def.to === "analysis") {
+        // Onboarding ends only with the document checklist accepted and identity checks passed. No override.
+        const gaps = await onboardingGaps(tx, deal.id, deal.borrowerOrgId);
+        if (gaps.length) throw new DomainError("ONBOARDING_INCOMPLETE", `Onboarding is not finished: ${gaps.join("; ")}`);
+      }
       let override: string | null = null;
       let failures: { id: string; title: string }[] = [];
       if (def.guarded) {
@@ -290,4 +297,18 @@ export async function listBorrowerOrgs(ctx: RequestContext) {
   return read(ctx, "deal.create", (tx) =>
     tx.select({ id: organizations.id, name: organizations.name }).from(organizations).where(and(eq(organizations.type, "borrower"), eq(organizations.status, "active"))).orderBy(asc(organizations.name)),
   );
+}
+
+/** What still stands between a deal and analysis: missing documents and identity checks. */
+export async function onboardingGaps(tx: Tx, dealId: string, borrowerOrgId: string) {
+  const gaps: string[] = [];
+  const docs = await checklistStatusTx(tx, dealId);
+  if (docs.missing.length) gaps.push(`${docs.missing.length} required document(s) not yet accepted`);
+  const [profile] = await tx.select({ kyb: borrowerProfiles.kybStatus }).from(borrowerProfiles).where(eq(borrowerProfiles.orgId, borrowerOrgId));
+  if (profile?.kyb !== "verified") gaps.push("company KYB not verified");
+  const people = await tx.select({ kyc: persons.kycStatus, promoter: persons.isPromoter, director: persons.isDirector }).from(persons).where(eq(persons.orgId, borrowerOrgId));
+  const keyPeople = people.filter((p) => p.promoter || p.director);
+  if (keyPeople.length === 0) gaps.push("no promoters or directors listed");
+  else if (keyPeople.some((p) => p.kyc !== "verified")) gaps.push("KYC not verified for every promoter and director");
+  return gaps;
 }
