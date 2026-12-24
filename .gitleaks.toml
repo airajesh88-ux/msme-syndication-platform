@@ -1,0 +1,13 @@
+# Secret scanning (gitleaks). The default rules apply; the files below hold values that exist only
+# for automated tests against throwaway databases (CI-only keys, synthetic test-user passwords).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test-only values"
+paths = [
+  '''^\.github/workflows/ci\.yml$''',
+  '''^packages/auth/vitest\.config\.ts$''',
+  '''^packages/auth/test/.*\.test\.ts$''',
+  '''^apps/web/e2e/.*\.ts$''',
+]

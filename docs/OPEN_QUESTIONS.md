@@ -50,6 +50,9 @@ SPEC section 14 lists six decisions needed before a real launch. None blocks M0 
 - **Covenants are tested on quarterly figures the borrower types in.** Annualised debt to EBITDA uses the quarter's EBITDA times four. Tests on audited annual accounts, stock statements and drawing power wait for Phase 2, as do covenant waivers with lender consent.
 - **Sanctions and PEP screening uses test lists.** A licensed list provider (decision 5) replaces them; until then a name with "Sanctioned", "Minister" or "PEP" produces a possible match so the review flow can be tried.
 - **The complaints time limit (30 days) and escalation period (7 days)** are placeholders in Configuration until the grievance policy and any regulatory timeline are agreed.
+- **Outside penetration test** needs a CERT-In empanelled vendor chosen and paid for by the owner; findings and fixes are the last open Phase 1 gate item.
+- **Restore targets** are proposed as at most 24 hours of lost data and 1 hour to restore; confirm them, and the Neon plan's restore window, before real data.
+- **Document retention** is set to 8 years in the Terraform as a placeholder for the record-keeping policy.
 - **Sentry and OpenTelemetry are optional** until accounts exist; errors go to structured JSON logs.
 - **Mobile one-time codes** need a DLT-registered SMS provider, so borrowers use email codes in the PoC. Mobile numbers will be stored encrypted (FieldCrypto is in place).
 - **Upstash Redis not used yet.** Rate limits use Better Auth's database storage, so no extra account is needed for the PoC.

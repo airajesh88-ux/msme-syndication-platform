@@ -146,6 +146,19 @@ describe("closing, disbursement and the fee invoice", () => {
   });
 });
 
+describe("deals against mandates (REC-01)", () => {
+  it("flags a deal past Mandated with no signed mandate letter", async () => {
+    const [b] = await getDb().insert(organizations).values({ type: "borrower", name: `No Mandate Works ${Date.now()} (synthetic)`, isSynthetic: true }).returning();
+    const d = await createDeal(await ctxFor("rm@arranger.example.test"), { name: "Skipped mandate", borrowerOrgId: b!.id, amountRupees: 20_000_000, loanType: "Term loan" });
+    await getDb().update(workflowInstances).set({ state: "analysis" }).where(eq(workflowInstances.entityId, d.id)); // as if the gate had been bypassed
+    await runJob("finance.reconcile");
+    const [br] = await getDb().select().from(reconBreaks).where(and(eq(reconBreaks.dealId, d.id), eq(reconBreaks.status, "open")));
+    expect(br).toMatchObject({ kind: "deal_mandate", code: "MISSING_MANDATE" });
+    const [ex] = await getDb().select().from(exceptions).where(eq(exceptions.id, br!.exceptionId!));
+    expect(ex!.controlCode).toBe("REC-01");
+  });
+});
+
 describe("bank accounts and referral payouts", () => {
   it("needs a penny-drop name match and a second person's call-back; payouts need checkers who neither made them nor added the account", async () => {
     const f1 = await ctxFor("finance@arranger.example.test");

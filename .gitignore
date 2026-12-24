@@ -11,3 +11,9 @@ test-results
 *.tsbuildinfo
 .vercel
 *.whl
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl

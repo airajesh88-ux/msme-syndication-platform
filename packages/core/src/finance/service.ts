@@ -388,7 +388,7 @@ export async function readPayoutBatch(ctx: RequestContext, batchId: string) {
 
 type Break = { kind: string; dealId: string | null; code: string; detail: Record<string, unknown> };
 
-/** REC-02 and REC-03, three-way: disbursements against invoices against receipts; payouts against disbursed deals and tax. */
+/** REC-01, REC-02 and REC-03, three-way: disbursements against invoices against receipts; payouts against disbursed deals and tax. */
 export async function reconcileTx(tx: Tx) {
   const r = await rules(tx);
   const found: Break[] = [];
@@ -418,12 +418,19 @@ export async function reconcileTx(tx: Tx) {
     const [lead] = await tx.select({ partnerOrgId: leads.partnerOrgId }).from(leads).where(eq(leads.dealId, p.dealId));
     if (!lead || lead.partnerOrgId !== payee.orgId) found.push({ kind: "referral_payouts", dealId: p.dealId, code: "PAYEE_NOT_REFERRER", detail: { deal: deal.code, payout: p.id } });
   }
+  // REC-01: every deal past "Mandated" has a signed mandate letter.
+  const pastMandate = (await tx.execute(sql`select d.id, d.code from deals d join workflow_instances w on w.entity_type = 'deal' and w.entity_id = d.id
+    where w.state not in ('lead', 'qualified', 'withdrawn') and not (w.state = 'declined' and not exists (select 1 from workflow_transitions t where t.instance_id = w.id and t.to_state = 'mandated'))`)).rows as { id: string; code: string }[];
+  for (const d of pastMandate) {
+    const [signed] = await tx.select({ id: mandateLetters.id }).from(mandateLetters).where(and(eq(mandateLetters.dealId, d.id), eq(mandateLetters.status, "signed")));
+    if (!signed) found.push({ kind: "deal_mandate", dealId: d.id, code: "MISSING_MANDATE", detail: { deal: d.code } });
+  }
   const results: Record<string, { checked: number; breaks: number }> = {};
-  for (const kind of ["disbursement_invoice_receipt", "referral_payouts"]) {
+  for (const kind of ["deal_mandate", "disbursement_invoice_receipt", "referral_payouts"]) {
     const mine = found.filter((b) => b.kind === kind);
-    const checked = kind === "referral_payouts" ? allPayouts.length : disbursedDeals.length;
+    const checked = kind === "referral_payouts" ? allPayouts.length : kind === "deal_mandate" ? pastMandate.length : disbursedDeals.length;
     const [run] = await tx.insert(reconRuns).values({ kind, checked, breaks: mine.length }).returning();
-    const control = kind === "referral_payouts" ? "REC-03" : "REC-02";
+    const control = kind === "referral_payouts" ? "REC-03" : kind === "deal_mandate" ? "REC-01" : "REC-02";
     // Breaks that no longer occur are resolved by this run.
     const open = await tx.select().from(reconBreaks).where(and(eq(reconBreaks.kind, kind), eq(reconBreaks.status, "open")));
     for (const o of open) if (!mine.some((b) => b.dealId === o.dealId && b.code === o.code)) await tx.update(reconBreaks).set({ status: "resolved", resolvedNote: "No longer found by the reconciliation", resolvedAt: new Date() }).where(eq(reconBreaks.id, o.id));
@@ -440,7 +447,7 @@ export async function reconcileTx(tx: Tx) {
   return results;
 }
 
-defineJob("finance.reconcile", "Reconcile disbursements, invoices and receipts, and referral payouts against disbursed deals and tax (REC-02, REC-03)", async (tx) => reconcileTx(tx));
+defineJob("finance.reconcile", "Reconcile deals against signed mandates, disbursements against invoices and receipts, and referral payouts against disbursed deals and tax (REC-01, REC-02, REC-03)", async (tx) => reconcileTx(tx));
 
 export async function resolveReconBreak(ctx: RequestContext, input: { breakId: string; note: string }) {
   if (input.note.trim().length < 10) throw new DomainError("REASON_REQUIRED", "Explain how the break was resolved (at least 10 characters)");

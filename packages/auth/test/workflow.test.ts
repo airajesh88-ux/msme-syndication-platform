@@ -35,7 +35,7 @@ import {
   taskInbox,
   transitionDeal,
 } from "@msme/core";
-import { closeDb, commitments, controlRuns, dealLenders, deals, lenders, devOutbox, exceptions, getDb, slaTimers, tasks, workflowTransitions, workflowInstances } from "@msme/db";
+import { closeDb, commitments, controlRuns, controls as controlsTable, dealLenders, deals, lenders, devOutbox, exceptions, getDb, slaTimers, tasks, workflowTransitions, workflowInstances } from "@msme/db";
 import { ctxFor, orgId, userId } from "./helpers";
 import { completeDemoOnboarding } from "../scripts/demo-onboarding";
 
@@ -337,7 +337,10 @@ describe("controls hub", () => {
     const controls = await listControls(risk);
     expect(controls.find((c) => c.code === "AUD-01")).toBeTruthy();
     await expect(recordControlTest(risk, { controlCode: "AUD-01", result: "pass", notes: "Tried a manual test" })).resolves.toBeTruthy(); // automated controls can be re-performed
-    await expect(recordControlTest(risk, { controlCode: "REC-01", result: "pass", notes: "Not live yet so refuse" })).rejects.toMatchObject({ code: "NOT_ACTIVE" });
+    // A control that is not live yet cannot be tested (every register control is live after M13, so mark one planned for the check).
+    await getDb().update(controlsTable).set({ status: "planned" }).where(eq(controlsTable.code, "WF-02"));
+    await expect(recordControlTest(risk, { controlCode: "WF-02", result: "pass", notes: "Not live yet so refuse" })).rejects.toMatchObject({ code: "NOT_ACTIVE" });
+    await getDb().update(controlsTable).set({ status: "active" }).where(eq(controlsTable.code, "WF-02"));
     await expect(recordControlTest(await ctx(E.auditor), { controlCode: "ACC-01", result: "pass", notes: "Auditor cannot test" })).rejects.toBeInstanceOf(AuthzError);
     const run = await recordControlTest(risk, { controlCode: "ACC-01", result: "fail", notes: "Two leavers still had access", evidenceRef: "ACC-review-Q4" });
     expect(run.exceptionId).toBeTruthy();
