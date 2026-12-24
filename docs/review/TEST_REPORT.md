@@ -1,7 +1,9 @@
 # Role test suites: results
 
-Run on 24 December 2026 against `main` at 0e5b6af plus the new suites, on a fresh local copy of the
-database with the synthetic seed (the same set-up CI uses). Nothing ran against production.
+Run on 24 December 2026 against `main` at 0e5b6af plus the new suites, locally on a fresh copy of the
+database with the synthetic seed, and in CI on branch `stabilise/role-review` (run 51588601079: lint,
+types, all tests, migration check, restore drill, Phase 1 gate, Playwright, Docker, security and
+Terraform all green). Nothing ran against production.
 
 ## Totals
 
@@ -78,7 +80,10 @@ one fails: `ROLE_GAPS_SHOW=1 pnpm --filter @msme/auth exec vitest run test/roles
 Two smaller findings, not counted as defects: a few services check their input or look up the
 record before checking permission, so an unauthorised caller learns that the input was malformed or
 that a payout id does not exist (`proposeConfigChange`, `approvePayout`). Worth tidying when those
-services are next changed.
+services are next changed. Also, two existing test files depend on running in a set order:
+`audit.test.ts` breaks the audit chain on purpose and `controls.test.ts` expects it intact. They pass in
+CI's order; with the file order shuffled, the second can fail. The role suites were made
+order-independent.
 
 ## Checks a person still has to do
 
