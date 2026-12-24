@@ -494,7 +494,9 @@ export async function lenderClosing(ctx: RequestContext, dealId: string) {
     const conditions = await tx.select().from(closingConditions).where(eq(closingConditions.dealId, dealId)).orderBy(closingConditions.createdAt);
     const [mine] = await tx.select().from(commitments).where(and(eq(commitments.dealId, dealId), eq(commitments.lenderOrgId, ctx.principal.activeOrgId)));
     const [confirmed] = await tx.select().from(disbursements).where(and(eq(disbursements.dealId, dealId), eq(disbursements.lenderOrgId, ctx.principal.activeOrgId)));
-    const [w] = await tx.select({ state: workflowInstances.state }).from(workflowInstances).where(and(eq(workflowInstances.entityType, "deal"), eq(workflowInstances.entityId, dealId)));
+    // Lenders cannot read workflow records; the stage is read as the platform once the lender's own view shows the deal.
+    const [visible] = await tx.select({ id: deals.id }).from(deals).where(eq(deals.id, dealId));
+    const w = visible ? (await withTenant(SYSTEM_CONTEXT, (t) => t.select({ state: workflowInstances.state }).from(workflowInstances).where(and(eq(workflowInstances.entityType, "deal"), eq(workflowInstances.entityId, dealId)))))[0] : undefined;
     return { conditions, allocatedPaise: mine?.status === "firm" ? (mine.allocatedPaise ?? null) : null, confirmed: confirmed ?? null, state: w?.state ?? null };
   });
 }

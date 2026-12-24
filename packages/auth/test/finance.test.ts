@@ -10,6 +10,7 @@ import {
   closingView,
   confirmBankAccountCallback,
   confirmDisbursement,
+  lenderClosing,
   createDeal,
   createReferralPayout,
   exportPayoutBatch,
@@ -113,6 +114,7 @@ describe("closing, disbursement and the fee invoice", () => {
     await expect(transitionDeal(s, { dealId, to: "disbursed" })).rejects.toMatchObject({ code: "NOT_DISBURSED" });
     await expect(confirmDisbursement(lenderCtx, { dealId, amountRupees: 40_000_000, disbursedOn: "2026-12-20", reference: "UTR-0001" })).rejects.toMatchObject({ code: "AMOUNT_MISMATCH" });
     await expect(confirmDisbursement(lenderCtx, { dealId, amountRupees: 50_000_000, disbursedOn: "2099-01-01", reference: "UTR-0001" })).rejects.toMatchObject({ code: "BAD_DATE" });
+    expect((await lenderClosing(lenderCtx, dealId)).state).toBe("closing"); // the lender's page shows the confirm form
     const r = await confirmDisbursement(lenderCtx, { dealId, amountRupees: 50_000_000, disbursedOn: "2026-12-20", reference: "UTR-0001" });
     expect(r.invoiceNo).toMatch(/^INV-\d{4}-\d{4}$/);
     await expect(confirmDisbursement(lenderCtx, { dealId, amountRupees: 50_000_000, disbursedOn: "2026-12-20", reference: "UTR-0002" })).rejects.toMatchObject({ code: "ALREADY_CONFIRMED" });
