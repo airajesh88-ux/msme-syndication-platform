@@ -6,8 +6,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { and, desc, eq } from "drizzle-orm";
-import * as core from "@msme/core";
-import { borrowerDealRoom, borrowerFinance, decideLender, giveConsent, myGrievances, raiseGrievance, readDocumentVersion, runGstPull, saveCompanyProfile, sendMandateLetter, signMandateLetter, transitionDeal, uploadDocument, withdrawConsent } from "@msme/core";
+import { borrowerDealRoom, borrowerFinance, myDataRequests, raiseDataRequest, decideLender, giveConsent, myGrievances, raiseGrievance, readDocumentVersion, runGstPull, saveCompanyProfile, sendMandateLetter, signMandateLetter, transitionDeal, uploadDocument, withdrawConsent } from "@msme/core";
 import { closeDb, dealLenders, devOutbox, getDb } from "@msme/db";
 import { syntheticPdf } from "../../scripts/demo-onboarding";
 import { A, CASTINGS, createDealFor, ctxFor, demoDeal, forceState, gap, newOrg, newUser, refused, show } from "./_fixtures";
@@ -90,9 +89,11 @@ describe("Borrower: its data, its signature, its deal", () => {
     expect(() => file("apps/web/messages/hi.json")).not.toThrow();
   });
 
-  gap("BOR-4", "a promoter, director or guarantor can ask to see, correct or erase their personal data", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.raiseDataRequest ?? c.dataRightsRequest)).toBe("function");
+  it("a promoter, director or guarantor can ask to see, correct or erase their personal data, and only its own business sees the request", async () => {
+    const req = await raiseDataRequest(await ctxFor(A.accounts), { kind: "erasure", details: "Our former director has left; please erase his personal details (synthetic)." });
+    expect((await myDataRequests(await ctxFor(A.owner))).map((r) => r.id)).toContain(req.id);
+    expect((await myDataRequests(await ctxFor(A.textiles))).map((r) => r.id)).not.toContain(req.id);
+    await expect(raiseDataRequest(await ctxFor(A.owner), { kind: "erasure", details: "short" })).rejects.toThrow(/20 characters/);
   });
 
   gap("BOR-5", "a declined borrower is given a reason category it can act on", async () => {

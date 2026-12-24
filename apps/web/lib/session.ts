@@ -5,7 +5,7 @@ import { cache } from "react";
 import { and, eq } from "drizzle-orm";
 import type { Principal } from "@msme/authz";
 import { authAudit, checkSessionRules, getAuth } from "@msme/auth";
-import { loadPrincipal, listUserOrgs, type RequestContext, type UserOrg } from "@msme/core";
+import { loadPrincipal, listUserOrgs, termsStatus, type PlatformTerms, type RequestContext, type UserOrg } from "@msme/core";
 import { authPasskey, authSession, SYSTEM_CONTEXT, withTenant, type OrgType } from "@msme/db";
 
 export const ACTIVE_ORG_COOKIE = "msme_org";
@@ -16,6 +16,7 @@ export type SessionState =
   | { kind: "no_membership"; user: SessionUser }
   | { kind: "mfa_enrol"; user: SessionUser; principal: Principal }
   | { kind: "mfa_verify"; user: SessionUser; principal: Principal }
+  | { kind: "terms"; user: SessionUser; principal: Principal; terms: PlatformTerms; acceptedVersion: string | null }
   | { kind: "ok"; user: SessionUser; principal: Principal; ctx: RequestContext; orgs: UserOrg[]; sessionId: string };
 
 export interface SessionUser {
@@ -57,7 +58,7 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
 
   const jar = await cookies();
   // Independent lookups run side by side, so a page pays one database round trip for them, not three.
-  const [principal, passkeys, orgList] = await Promise.all([
+  const [principal, passkeys, orgList, terms] = await Promise.all([
     loadPrincipal({
       userId: rawUser.id,
       activeOrgId: jar.get(ACTIVE_ORG_COOKIE)?.value ?? null,
@@ -65,6 +66,7 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
     }),
     withTenant(SYSTEM_CONTEXT, (tx) => tx.select({ id: authPasskey.id }).from(authPasskey).where(eq(authPasskey.userId, rawUser.id)).limit(1)),
     listUserOrgs(rawUser.id),
+    termsStatus(rawUser.id),
   ]);
   const user: SessionUser = { id: rawUser.id, name: rawUser.name, email: rawUser.email, twoFactorEnabled: Boolean(rawUser.twoFactorEnabled), hasPasskey: passkeys.length > 0 };
   if (!principal) return { kind: "no_membership", user };
@@ -87,6 +89,8 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
   }
   if (verdict === "mfa_enrol") return { kind: "mfa_enrol", user, principal };
   if (verdict === "mfa_verify") return { kind: "mfa_verify", user, principal };
+  // The platform terms and privacy notice come after the second factor, once we know who this is (LEG-6).
+  if (terms.due) return { kind: "terms", user, principal, terms: terms.current, acceptedVersion: terms.acceptedVersion };
 
   return { kind: "ok", user, principal, ctx: { principal, meta }, orgs: orgList, sessionId: session.id };
 });
@@ -103,6 +107,8 @@ export async function requireSession(): Promise<Extract<SessionState, { kind: "o
       redirect("/security/setup");
     case "mfa_verify":
       redirect("/sign-in/verify");
+    case "terms":
+      redirect("/terms");
     default:
       return s;
   }

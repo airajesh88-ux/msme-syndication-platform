@@ -75,10 +75,11 @@ describe("Regulator: the record, accountability and fair treatment", () => {
     expect(regions.every((r) => ["bom1", "hyd1"].includes(r))).toBe(true);
   });
 
-  gap("REG-3", "a complaint acknowledgement names the grievance redressal officer and the escalation route outside the arranger", async () => {
+  it("a complaint acknowledgement names the grievance redressal officer and the escalation route outside the arranger", async () => {
     await raiseGrievance(await ctxFor(A.owner), { category: "service", description: "We have not heard back on our documents for two weeks (synthetic)." });
     const mail = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.owner)).orderBy(desc(devOutbox.createdAt)).limit(3);
     expect(show(mail)).toMatch(/grievance (redressal )?officer/i);
+    expect(show(mail)).toMatch(/escalate/i);
   });
 
   gap("REG-5", "an inspection pack can be produced: a dated, read-only extract of decisions, complaints, exceptions and the audit chain", () => {

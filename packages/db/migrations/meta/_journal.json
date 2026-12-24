@@ -197,6 +197,13 @@
       "when": 1798122907746,
       "tag": "0027_groups_partner_kyc_terms",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798123356564,
+      "tag": "0028_retention_data_requests_terms",
+      "breakpoints": true
     }
   ]
 }

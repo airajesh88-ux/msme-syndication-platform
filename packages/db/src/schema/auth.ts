@@ -13,6 +13,9 @@ export const authUser = pgTable("auth_user", {
   twoFactorEnabled: boolean("two_factor_enabled").default(false),
   // Platform additions
   status: text("status").notNull().default("active"), // active | deactivated
+  /** Platform terms and privacy notice: the version this person accepted, and when (role review LEG-6). */
+  termsVersion: text("terms_version"),
+  termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
   failedSignInCount: integer("failed_sign_in_count").notNull().default(0),
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
   phoneEnc: text("phone_enc"), // envelope-encrypted mobile number

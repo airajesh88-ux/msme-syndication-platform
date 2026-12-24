@@ -11,6 +11,9 @@ test("staff: password, forced authenticator enrolment, then code at every sign-i
   secrets.admin = await enrolTotp(page);
   await expect(page).toHaveURL(/\/staff/);
   await page.getByRole("button", { name: "Sign out" }).click();
+  // The button signs out in the browser and then moves to the sign-in page; wait for that, so the
+  // next page load does not race the sign-out request and land back on the signed-in workspace.
+  await expect(page.getByLabel("Email")).toBeVisible({ timeout: 15_000 });
   await signInPassword(page, "admin@arranger.example.test");
   await expect(page).toHaveURL(/\/sign-in\/two-factor/);
   await verifyTotp(page, secrets.admin!);
@@ -82,7 +85,13 @@ test("lender invitation: accept, set password, enrol second factor", async ({ pa
   await page.getByLabel("Repeat the password").fill("E2E-Lender-Pass-2026");
   await page.getByRole("button", { name: "Accept invitation" }).click();
   await enrolTotp(page, "E2E-Lender-Pass-2026");
+  // A new person reads and accepts the platform terms once, after the second factor.
+  await expect(page).toHaveURL(/\/terms/);
+  await expect(page.getByTestId("terms-body")).toContainText("synthetic data only");
+  await page.getByRole("button", { name: "I have read and accept these terms" }).click();
   await expect(page).toHaveURL(/\/lender/);
+  const accepted = await db.query("select terms_version from auth_user where email = 'e2e.viewer@bank.example.test'");
+  expect(accepted.rows[0].terms_version).toBeTruthy();
   // Lenders cannot open the admin console.
   const res = await page.goto("/admin");
   expect(res?.status()).toBe(404);

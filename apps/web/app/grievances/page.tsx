@@ -1,16 +1,16 @@
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { myGrievances } from "@msme/core";
+import { DATA_REQUEST_KINDS, myDataRequests, myGrievances } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Badge, Card, Field, fmtDate, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { raiseGrievanceAction } from "./actions";
+import { raiseDataRequestAction, raiseGrievanceAction } from "./actions";
 
 export default async function GrievancesPage() {
   const s = await requireSession();
   if (s.principal.activeOrgType === "platform" || !hasPermissionInActiveOrg(s.principal, "grievance.raise")) notFound();
-  const mine = await myGrievances(s.ctx);
+  const [mine, requests] = await Promise.all([myGrievances(s.ctx), myDataRequests(s.ctx)]);
   return (
     <AppShell s={s}>
       <div className="space-y-4">
@@ -27,6 +27,19 @@ export default async function GrievancesPage() {
             <table>
               <thead><tr><th>Reference</th><th>Raised</th><th>About</th><th>Status</th></tr></thead>
               <tbody>{mine.map((g) => <tr key={g.id}><td>{g.ref}</td><td>{fmtDate(g.createdAt)}</td><td>{g.category.replace("_", " ")}</td><td><Badge tone={g.status === "resolved" ? "green" : "amber"}>{g.status === "resolved" ? "Resolved" : "Open"}</Badge>{g.resolution ? <div className="text-xs text-slate-600">{g.resolution}</div> : null}</td></tr>)}</tbody>
+            </table>
+          )}
+        </Card>
+        <Card title="Your personal data">
+          <p className="mb-2 text-sm text-slate-600">A promoter, director, guarantor or anyone else whose personal data we hold can ask to see it, correct it, have it erased, or nominate someone to act for them. Some records, such as signed agreements and the audit log, must be kept by law; if so, we say which and why.</p>
+          <ActionForm action={raiseDataRequestAction} submit="Send request" className="grid gap-2">
+            <Field label="What you want"><select name="kind" className={inputCls}>{Object.entries(DATA_REQUEST_KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></Field>
+            <Field label="Whose data, and what to do"><textarea name="details" required minLength={20} rows={3} className={inputCls} /></Field>
+          </ActionForm>
+          {requests.length > 0 && (
+            <table className="mt-3">
+              <thead><tr><th>Reference</th><th>Raised</th><th>Request</th><th>Due</th><th>Status</th></tr></thead>
+              <tbody>{requests.map((d) => <tr key={d.id}><td>{d.ref}</td><td>{fmtDate(d.createdAt)}</td><td>{DATA_REQUEST_KINDS[d.kind as keyof typeof DATA_REQUEST_KINDS] ?? d.kind}</td><td>{fmtDate(d.dueAt)}</td><td><Badge tone={d.status === "completed" ? "green" : d.status === "refused" ? "slate" : "amber"}>{d.status.replace("_", " ")}</Badge>{d.response ? <div className="text-xs text-slate-600">{d.response}</div> : null}</td></tr>)}</tbody>
             </table>
           )}
         </Card>

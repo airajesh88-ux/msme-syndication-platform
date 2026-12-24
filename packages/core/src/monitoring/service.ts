@@ -31,6 +31,7 @@ import { notifyRole, raiseException, recordControlRun } from "../controls/except
 import { notifyOrg } from "../crm/notify";
 import { sha256 } from "../crm/documents";
 import { defineJob } from "../jobs/runner";
+import { acknowledgeComplaint, dataRequestsTx, legalHoldsTx } from "../compliance/service";
 
 export type MonitoringRules = { alert_within_hours: number; submission_due_days: number; watchlist_review_days: number; grievance_resolution_days: number; grievance_escalation_days: number };
 const SYSTEM = { userId: null, orgId: null };
@@ -350,6 +351,7 @@ export async function raiseGrievance(ctx: RequestContext, raw: z.input<typeof gr
     const ref = `GR-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
     const [g] = await tx.insert(grievances).values({ ref, orgId: ctx.principal.activeOrgId, raisedBy: ctx.principal.userId, dealId: input.dealId ?? null, category: input.category, description: input.description, dueAt: new Date(Date.now() + r.grievance_resolution_days * 86_400_000) }).returning();
     await notifyRole(tx, "risk_compliance", `New complaint ${ref}`, `A ${input.category.replace("_", " ")} complaint was raised. It is due for resolution within ${r.grievance_resolution_days} days.`);
+    await acknowledgeComplaint(tx, ctx.principal.userId, ref, g!.dueAt);
     await writeAudit(tx, actorOf(ctx), { action: "grievance.raised", entityType: "grievance", entityId: g!.id, after: { ref, category: input.category } });
     return g!;
   });
@@ -433,7 +435,10 @@ export async function complianceView(ctx: RequestContext) {
     const sc = await tx.select({ s: screenings, org: organizations.name }).from(screenings).innerJoin(organizations, eq(organizations.id, screenings.orgId)).orderBy(desc(screenings.screenedAt)).limit(200);
     const borrowers = await tx.select({ id: organizations.id, name: organizations.name }).from(organizations).where(eq(organizations.type, "borrower")).orderBy(organizations.name);
     const partners = await tx.select({ id: referralPartners.id, code: referralPartners.code, name: organizations.name, kycStatus: referralPartners.kycStatus, kycCheckedAt: referralPartners.kycCheckedAt, kycNote: referralPartners.kycNote }).from(referralPartners).innerJoin(organizations, eq(organizations.id, referralPartners.orgId)).orderBy(organizations.name);
-    return { grievances: g, screenings: sc, borrowers, partners };
+    const dataRequestRows = await dataRequestsTx(tx);
+    const holds = await legalHoldsTx(tx);
+    const dealList = await tx.select({ id: deals.id, code: deals.code, name: deals.name }).from(deals).orderBy(desc(deals.createdAt)).limit(200);
+    return { grievances: g, screenings: sc, borrowers, partners, dataRequests: dataRequestRows, holds, deals: dealList };
   });
 }
 

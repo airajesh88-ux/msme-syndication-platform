@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { complianceView } from "@msme/core";
+import { complianceView, DATA_REQUEST_KINDS } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Badge, btnSecondaryCls, Card, fmtDate, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { grievanceAction, partnerCheckAction, reviewAction, screenAction } from "./actions";
+import { dataRequestAction, grievanceAction, holdAction, partnerCheckAction, releaseHoldAction, reviewAction, screenAction } from "./actions";
 
 export default async function CompliancePage() {
   const s = await requireSession();
@@ -16,6 +16,9 @@ export default async function CompliancePage() {
   const run = has("screening.run");
   const review = has("screening.review");
   const open = v.grievances.filter(({ g }) => g.status !== "resolved");
+  const holdsMay = has("legal_hold.manage");
+  const openRequests = v.dataRequests.filter(({ d }) => d.status === "open" || d.status === "in_progress");
+  const entityName = (type: string, id: string) => (type === "deal" ? v.deals.find((d) => d.id === id)?.code : type === "borrower" ? v.borrowers.find((b) => b.id === id)?.name : null) ?? `${type} ${id.slice(0, 8)}`;
   return (
     <AppShell s={s}>
       <div className="space-y-4">
@@ -40,6 +43,57 @@ export default async function CompliancePage() {
             </table>
           )}
         </Card>
+        <Card title={`Data-rights requests (${openRequests.length} open)`}>
+          <p className="mb-2 text-sm text-slate-600">Requests from borrowers, promoters, guarantors, lenders and partners to see, correct or erase their personal data. Each has a time limit; late requests become exceptions.</p>
+          {v.dataRequests.length === 0 ? <p className="text-sm text-slate-600">No requests.</p> : (
+            <table data-testid="data-requests">
+              <thead><tr><th>Reference</th><th>From</th><th>Request</th><th>Details</th><th>Due</th><th>Status</th><th></th></tr></thead>
+              <tbody>{v.dataRequests.map(({ d, org }) => (
+                <tr key={d.id}>
+                  <td>{d.ref}</td><td>{org}</td><td>{DATA_REQUEST_KINDS[d.kind as keyof typeof DATA_REQUEST_KINDS] ?? d.kind}</td><td className="max-w-xs text-xs">{d.details}</td><td>{fmtDate(d.dueAt)}</td>
+                  <td><Badge tone={d.status === "completed" ? "green" : d.status === "refused" ? "slate" : d.escalatedAt ? "red" : "amber"}>{d.status.replace("_", " ")}</Badge>{d.response ? <div className="text-xs text-slate-500">{d.response}</div> : null}</td>
+                  <td>{manage && (d.status === "open" || d.status === "in_progress") && (
+                    <ActionForm action={dataRequestAction} submit="Save" submitClassName={btnSecondaryCls} className="flex flex-col gap-1">
+                      <input type="hidden" name="requestId" value={d.id} />
+                      <select name="status" className={inputCls} aria-label="Request status"><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="refused">Refused, with the legal reason</option></select>
+                      <textarea name="response" rows={2} placeholder="Answer sent to the person" aria-label="Answer" className={`${inputCls} w-56`} />
+                    </ActionForm>
+                  )}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </Card>
+
+        <Card title={`Legal holds (${v.holds.length} standing)`}>
+          <p className="mb-2 text-sm text-slate-600">While a hold stands, the nightly retention job deletes nothing from those records. A second person releases it.</p>
+          {v.holds.length > 0 && (
+            <ul className="mb-3 space-y-2 text-sm" data-testid="legal-holds">
+              {v.holds.map((h) => (
+                <li key={h.id} className="rounded border border-slate-200 p-2">
+                  <div><strong>{entityName(h.entityType, h.entityId)}</strong> <span className="text-slate-500">({h.entityType}) since {fmtDate(h.placedAt)}</span></div>
+                  <div className="text-xs text-slate-600">{h.reason}</div>
+                  {holdsMay && (
+                    <ActionForm action={releaseHoldAction} submit="Release" submitClassName={btnSecondaryCls} className="mt-1 flex flex-wrap gap-2">
+                      <input type="hidden" name="holdId" value={h.id} />
+                      <input name="note" required minLength={20} placeholder="Why the hold can end" aria-label="Release note" className={`${inputCls} w-80`} />
+                    </ActionForm>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {holdsMay && (
+            <ActionForm action={holdAction} submit="Place legal hold" className="grid gap-2 md:grid-cols-3">
+              <select name="target" className={inputCls} aria-label="Records to hold">
+                <optgroup label="Deals">{v.deals.map((d) => <option key={d.id} value={`deal:${d.id}`}>{d.code} {d.name}</option>)}</optgroup>
+                <optgroup label="Borrowers">{v.borrowers.map((b) => <option key={b.id} value={`borrower:${b.id}`}>{b.name}</option>)}</optgroup>
+              </select>
+              <input name="reason" required minLength={20} placeholder="Why (dispute, notice, inquiry)" aria-label="Reason for the hold" className={`${inputCls} md:col-span-2`} />
+            </ActionForm>
+          )}
+        </Card>
+
         <Card title="Referral partners: identity check and screening">
           <p className="mb-2 text-sm text-slate-600">A partner is paid only after its registration and bank documents are checked and its name is screened.</p>
           <ul className="space-y-2 text-sm" data-testid="partner-checks">

@@ -6,9 +6,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import * as core from "@msme/core";
-import { acceptPartnerAgreement, lenderOpportunities, onboardPartner, sendMandateLetter, signMandateLetter, tenantOf } from "@msme/core";
-import { auditEvents, authUser, closeDb, dealLenders, getDb, lenderAgreements, mandateLetters, referralAgreements, termSheets, withTenant } from "@msme/db";
-import { A, CASTINGS, createDealFor, ctxFor, demoDeal, forceState, gap, newUser, refused, show } from "./_fixtures";
+import { acceptPartnerAgreement, acceptPlatformTerms, lenderOpportunities, onboardPartner, placeLegalHold, sendMandateLetter, signMandateLetter, tenantOf, termsStatus } from "@msme/core";
+import { auditEvents, closeDb, dealLenders, getDb, legalHolds, lenderAgreements, mandateLetters, referralAgreements, termSheets, withTenant } from "@msme/db";
+import { A, CASTINGS, PLATFORM, createDealFor, ctxFor, demoDeal, forceState, gap, newUser, orgId, refused, show } from "./_fixtures";
 /** Runs a write that may be refused; the test then reads the row to see whether it changed. */
 const attempt = (p: Promise<unknown>) => p.catch(() => undefined);
 
@@ -100,9 +100,15 @@ describe("Legal: signatures, immutability and the record", () => {
     expect(l!.signMethod).not.toMatch(/mock|test/);
   });
 
-  gap("LEG-4", "a legal hold can be placed on a deal's records so nothing is deleted while it stands", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.placeLegalHold ?? c.setLegalHold)).toBe("function");
+  it("legal counsel places a legal hold on a deal's records and can change nothing else", async () => {
+    const counsel = await newUser(await orgId(PLATFORM), "legal_counsel", "Hold Counsel");
+    const d = await createDealFor(A.rm, CASTINGS, "Legal hold");
+    const hold = await placeLegalHold(counsel, { entityType: "deal", entityId: d.id, reason: "Dispute with the borrower over the arrangement fee (synthetic)" });
+    const [row] = await getDb().select().from(legalHolds).where(eq(legalHolds.id, hold.id));
+    expect(row!.releasedAt).toBeNull();
+    const [ev] = await getDb().select().from(auditEvents).where(and(eq(auditEvents.action, "legal_hold.placed"), eq(auditEvents.entityId, d.id)));
+    expect(ev).toBeDefined();
+    await refused(sendMandateLetter(counsel, d.id), "NO_PERMISSION");
   });
 
   gap("LEG-5", "a non-circumvention report ties a lender's access (NDA, views, downloads) to a borrower for the protection period", () => {
@@ -110,9 +116,18 @@ describe("Legal: signatures, immutability and the record", () => {
     expect(typeof (c.nonCircumventionReport ?? c.lenderAccessReport)).toBe("function");
   });
 
-  gap("LEG-6", "every user accepts the platform terms and privacy notice at first sign-in, and the version is recorded", async () => {
-    const [u] = await getDb().select().from(authUser).limit(1);
-    expect(u).toHaveProperty("termsAcceptedAt");
+  it("every user accepts the platform terms and privacy notice at first sign-in, and the version is recorded", async () => {
+    const someone = await newUser(await orgId(CASTINGS), "borrower_finance", "Terms Reader");
+    const uid = someone.principal.userId;
+    const before = await termsStatus(uid);
+    expect(before.due).toBe(true);
+    expect(before.current.body).toMatch(/synthetic data only/i);
+    await refused(acceptPlatformTerms({ userId: uid, version: "an-older-version" }), "STALE_TERMS");
+    await acceptPlatformTerms({ userId: uid, version: before.current.version, ip: "10.9.9.9" });
+    const after = await termsStatus(uid);
+    expect(after).toMatchObject({ due: false, acceptedVersion: before.current.version });
+    const [ev] = await getDb().select().from(auditEvents).where(and(eq(auditEvents.action, "user.terms_accepted"), eq(auditEvents.entityId, uid)));
+    expect(ev).toBeDefined();
   });
 
   gap("LEG-3", "if the platform acts as a lending service provider, borrowers get a key fact statement before they accept a term sheet", () => {

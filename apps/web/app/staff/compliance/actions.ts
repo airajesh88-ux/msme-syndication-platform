@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { checkPartner, reviewScreening, screenBorrower, updateGrievance } from "@msme/core";
+import { checkPartner, placeLegalHold, releaseLegalHold, reviewScreening, screenBorrower, updateDataRequest, updateGrievance } from "@msme/core";
 import { runAction, str } from "@/lib/actions";
 
 const done = <T,>(r: T & { ok: boolean }) => {
@@ -22,4 +22,23 @@ export async function reviewAction(_: unknown, fd: FormData) {
 
 export async function partnerCheckAction(_: unknown, fd: FormData) {
   return done(await runAction((ctx) => checkPartner(ctx, { partnerId: str(fd, "partnerId"), decision: str(fd, "decision") as "verified" | "failed", note: str(fd, "note") }), "Recorded."));
+}
+
+export async function dataRequestAction(_: unknown, fd: FormData) {
+  const r = await runAction((ctx) => updateDataRequest(ctx, { requestId: str(fd, "requestId"), status: str(fd, "status") as "in_progress", response: str(fd, "response") || undefined }), "Request updated");
+  if (r.ok) revalidatePath("/staff/compliance");
+  return r;
+}
+
+export async function holdAction(_: unknown, fd: FormData) {
+  const [entityType, entityId] = str(fd, "target").split(":");
+  const r = await runAction((ctx) => placeLegalHold(ctx, { entityType: entityType as "deal", entityId: entityId ?? "", reason: str(fd, "reason") }), "Legal hold placed");
+  if (r.ok) revalidatePath("/staff/compliance");
+  return r;
+}
+
+export async function releaseHoldAction(_: unknown, fd: FormData) {
+  const r = await runAction((ctx) => releaseLegalHold(ctx, { holdId: str(fd, "holdId"), note: str(fd, "note") }), "Legal hold released");
+  if (r.ok) revalidatePath("/staff/compliance");
+  return r;
 }

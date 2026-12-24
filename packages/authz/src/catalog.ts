@@ -81,6 +81,7 @@ export const PERMISSIONS = {
   "submission.make": { description: "Submit your company's periodic figures and documents", stepUp: false },
   "grievance.raise": { description: "Raise a complaint and follow it", stepUp: false },
   "grievance.manage": { description: "Handle complaints within their time limits", stepUp: false },
+  "legal_hold.manage": { description: "Place or release a legal hold that stops records being deleted", stepUp: true },
   "screening.run": { description: "Run sanctions and PEP screening on a borrower and its people", stepUp: false },
   "screening.review": { description: "Clear or confirm a possible sanctions or PEP match", stepUp: false },
   "mis.view": { description: "View management dashboards", stepUp: false },
@@ -155,7 +156,7 @@ export const ROLES = {
   risk_compliance: {
     orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
     permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
-      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "grievance.manage", "screening.run", "screening.review", "mis.view"],
+      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "grievance.manage", "screening.run", "screening.review", "mis.view", "legal_hold.manage"],
   },
   auditor: {
     orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,
@@ -178,8 +179,8 @@ export const ROLES = {
     permissions: ["lead.manage", "deal.view", "borrower.view", "task.view", "task.reassign", "deal.reassign", "team.view", "partner.manage", "mis.view", "lender.view"],
   },
   legal_counsel: {
-    orgType: "platform", name: "Legal counsel", description: "Signed documents and agreements, read only, for legal review", privileged: false, readOnly: true,
-    permissions: ["deal.view", "borrower.view", "lender.view", "consent.view", "task.view"],
+    orgType: "platform", name: "Legal counsel", description: "Signed documents and agreements for legal review; places and releases legal holds, and changes nothing else", privileged: false,
+    permissions: ["deal.view", "borrower.view", "lender.view", "consent.view", "task.view", "control.view", "legal_hold.manage"],
   },
   inspector: {
     orgType: "platform", name: "Inspector", description: "A regulator's or outside auditor's read-only access for a fixed period; every read of borrower data is logged", privileged: true, readOnly: true,

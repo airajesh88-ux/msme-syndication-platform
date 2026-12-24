@@ -139,6 +139,16 @@ export const CONFIG_SCHEMAS = {
       lockout_minutes: z.number().int().min(5).max(120),
     })
     .strict(),
+  // Role review enhancements (docs/review/ENHANCEMENTS.md)
+  data_retention: z
+    .object({
+      rejected_lead_contact_months: z.number().int().min(1).max(120),
+      closed_deal_record_years: z.number().int().min(1).max(30),
+      data_request_days: z.number().int().min(1).max(90),
+    })
+    .strict(),
+  platform_terms: z.object({ version: z.string().min(3).max(40), title: z.string().min(3).max(120), body: z.string().min(20).max(20000) }).strict(),
+  grievance_officer: z.object({ name: z.string().min(3).max(120), email: z.string().email(), escalation: z.string().min(10).max(1000) }).strict(),
 } as const;
 
 export type ConfigSchemaName = keyof typeof CONFIG_SCHEMAS;
@@ -416,5 +426,30 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     category: "Security",
     schemaName: "session_policy",
     initial: { staff_idle_minutes: 15, external_idle_minutes: 30, lockout_attempts: 5, lockout_minutes: 15 },
+  },
+  {
+    key: "compliance.data_retention",
+    description: "How long contact details of rejected leads and records of closed, declined or withdrawn deals are kept, and the time limit for answering a data-rights request. Placeholders until the record-keeping policy and counsel set them (SPEC 14.6).",
+    category: "Monitoring and compliance",
+    schemaName: "data_retention",
+    initial: { rejected_lead_contact_months: 24, closed_deal_record_years: 8, data_request_days: 30 },
+  },
+  {
+    key: "platform.terms",
+    description: "Platform terms of use and privacy notice every user accepts at first sign-in; a new version asks everyone again. Placeholder text until counsel writes it.",
+    category: "Legal",
+    schemaName: "platform_terms",
+    initial: {
+      version: "poc-2026-12",
+      title: "Terms of use and privacy notice (proof of concept)",
+      body: "This is a proof of concept that holds synthetic data only. Do not enter real personal or financial information. The arranger uses the information you give to assess and arrange credit and shares it with lenders only with your consent, recorded in the consent register. You can see, correct or ask us to erase your personal data from the Complaints and your data page, subject to records the law requires us to keep. This text is a placeholder until counsel provides the final terms and privacy notice.",
+    },
+  },
+  {
+    key: "compliance.grievance_officer",
+    description: "The grievance redressal officer named to borrowers, lenders and partners, and the route to escalate outside the arranger. Placeholder until the officer is appointed.",
+    category: "Monitoring and compliance",
+    schemaName: "grievance_officer",
+    initial: { name: "Grievance Redressal Officer (to be named)", email: "grievance@arranger.example.test", escalation: "If your complaint is not resolved within 30 days, or you are not satisfied with the answer, you can escalate it to the regulator's complaint system that applies to your lender. The final route is set once the arranger's regulatory status is confirmed." },
   },
 ];

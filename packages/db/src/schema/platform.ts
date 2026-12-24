@@ -338,3 +338,45 @@ export const breakGlassEvents = pgTable("break_glass_events", {
   reviewNote: text("review_note"),
   stepUpVerified: integer("step_up_verified").notNull().default(0),
 });
+
+/** A legal hold stops scheduled deletion of a deal's or a borrower's records (role review LEG-4). */
+export const legalHolds = pgTable(
+  "legal_holds",
+  {
+    id: id(),
+    entityType: text("entity_type").notNull(), // deal | borrower | lead
+    entityId: uuid("entity_id").notNull(),
+    reason: text("reason").notNull(),
+    placedBy: uuid("placed_by").notNull(),
+    placedAt: timestamp("placed_at", { withTimezone: true }).notNull().defaultNow(),
+    releasedBy: uuid("released_by"),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    releaseNote: text("release_note"),
+  },
+  (t) => [index("legal_holds_entity_idx").on(t.entityType, t.entityId), check("legal_holds_type_chk", sql`${t.entityType} in ('deal','borrower','lead')`)],
+);
+
+/** Data-rights requests from the people whose data the platform holds (role review CMP-2, BOR-4). */
+export const dataRequests = pgTable(
+  "data_requests",
+  {
+    id: id(),
+    ref: text("ref").notNull().unique(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    raisedBy: uuid("raised_by").notNull(),
+    kind: text("kind").notNull(), // access | correction | erasure | nomination
+    details: text("details").notNull(),
+    status: text("status").notNull().default("open"), // open | in_progress | completed | refused
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    response: text("response"),
+    handledBy: uuid("handled_by"),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    escalatedAt: timestamp("escalated_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("data_requests_org_idx").on(t.orgId),
+    check("data_requests_kind_chk", sql`${t.kind} in ('access','correction','erasure','nomination')`),
+    check("data_requests_status_chk", sql`${t.status} in ('open','in_progress','completed','refused')`),
+  ],
+);

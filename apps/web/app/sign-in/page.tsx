@@ -14,6 +14,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   if (s.kind === "ok") redirect("/");
   if (s.kind === "mfa_verify") redirect("/sign-in/verify");
   if (s.kind === "mfa_enrol") redirect("/security/setup");
+  if (s.kind === "terms") redirect("/terms");
   const { reason } = await searchParams;
   const sso = Boolean(process.env.STAFF_OIDC_DISCOVERY_URL);
   return (

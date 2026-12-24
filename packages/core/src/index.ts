@@ -36,4 +36,5 @@ export * from "./memo";
 export * from "./dealroom";
 export * from "./finance";
 export * from "./monitoring";
+export * from "./compliance";
 export * from "./security/rotate";

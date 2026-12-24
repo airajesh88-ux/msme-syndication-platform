@@ -6,8 +6,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, desc, eq, sql } from "drizzle-orm";
 import * as core from "@msme/core";
-import { borrowerOnboarding, checkPartner, clearException, complianceView, consentRegisterCsv, giveConsent, onboardPartner, raiseGrievance, recordControlTest, reviewScreening, runJob, savePerson, screenBorrower } from "@msme/core";
-import { closeDb, consents, dataAccessEvents, exceptions, getDb, grievances, referralPartners, screenings } from "@msme/db";
+import { borrowerOnboarding, checkPartner, clearException, complianceView, placeLegalHold, raiseDataRequest, releaseLegalHold, RETENTION_PLACEHOLDER, updateDataRequest, consentRegisterCsv, giveConsent, onboardPartner, raiseGrievance, recordControlTest, reviewScreening, runJob, savePerson, screenBorrower } from "@msme/core";
+import { closeDb, consents, dataAccessEvents, dataRequests, devOutbox, exceptions, getDb, grievances, leads, referralPartners, screenings } from "@msme/db";
 import { A, CASTINGS, PLATFORM, ctxFor, gap, newOrg, newUser, orgId, refused, show } from "./_fixtures";
 import type { RequestContext } from "@msme/core";
 
@@ -76,13 +76,50 @@ describe("Compliance: AML, consent, complaints and independent control testing",
     expect(await count()).toBeGreaterThan(before);
   });
 
-  gap("CMP-1", "a retention job deletes or anonymises data past its retention period or after consent ends", async () => {
-    await expect(runJob("data.retention")).resolves.toBeDefined();
+  it("the retention job removes old rejected leads' contact details, but not under a legal hold", async () => {
+    const db = getDb();
+    const old = new Date(Date.now() - 3 * 365 * 86_400_000);
+    const lead = (code: string) => ({ code, companyName: `${code} Forgings (synthetic)`, contactName: "Retention Test Contact", contactEmail: "contact@retention.example.test", sector: "auto_components", turnoverBand: "10-50cr", requestedAmountPaise: 10_000_000n, source: "direct", status: "rejected", rejectedReason: "Outside the lending box", createdAt: old, updatedAt: old });
+    const stamp = Date.now().toString(36).toUpperCase();
+    const [gone] = await db.insert(leads).values(lead(`LD-RT${stamp}A`)).returning();
+    const [kept] = await db.insert(leads).values(lead(`LD-RT${stamp}B`)).returning();
+    const [fresh] = await db.insert(leads).values({ ...lead(`LD-RT${stamp}C`), createdAt: new Date(), updatedAt: new Date() }).returning();
+    const risk = await ctxFor(A.risk);
+    await refused(placeLegalHold(await ctxFor(A.rm), { entityType: "lead", entityId: kept!.id, reason: "RM cannot place a hold on records" }), "NO_PERMISSION");
+    const hold = await placeLegalHold(risk, { entityType: "lead", entityId: kept!.id, reason: "The company has sent a legal notice about this lead (synthetic)" });
+    await refused(placeLegalHold(risk, { entityType: "lead", entityId: kept!.id, reason: "A second hold on the same lead record" }), "ALREADY_HELD");
+    const run = await runJob("data.retention");
+    expect(run.status).toBe("succeeded");
+    const read = async (id: string) => (await db.select().from(leads).where(eq(leads.id, id)))[0]!;
+    expect(await read(gone!.id)).toMatchObject({ contactName: RETENTION_PLACEHOLDER, contactEmail: null, contactPhoneEnc: null });
+    expect((await read(kept!.id)).contactEmail).toBe("contact@retention.example.test");
+    expect((await read(fresh!.id)).contactEmail).toBe("contact@retention.example.test");
+    // The person who placed the hold cannot release it alone.
+    await refused(releaseLegalHold(risk, { holdId: hold.id, note: "Notice withdrawn by the company in writing" }), "SOD_VIOLATION");
+    const counsel = await newUser(await orgId(PLATFORM), "legal_counsel", "Retention Counsel");
+    await releaseLegalHold(counsel, { holdId: hold.id, note: "Notice withdrawn by the company in writing (synthetic)" });
+    await runJob("data.retention");
+    expect((await read(kept!.id)).contactName).toBe(RETENTION_PLACEHOLDER);
   });
 
-  gap("CMP-2", "data-rights requests (access, correction, erasure) are registered with a time limit", async () => {
-    const view = (await complianceView(await ctxFor(A.risk))) as Record<string, unknown>;
-    expect(view.dataRequests).toBeDefined();
+  it("data-rights requests are registered with a time limit, answered in writing, and escalated when late", async () => {
+    const owner = await ctxFor(A.owner);
+    const req = await raiseDataRequest(owner, { kind: "correction", details: "Please correct the date of birth recorded for our director (synthetic)." });
+    expect(req.ref).toMatch(/^DR-/);
+    expect(req.dueAt.getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000);
+    const view = await complianceView(await ctxFor(A.risk));
+    expect(view.dataRequests.some(({ d }) => d.id === req.id)).toBe(true);
+    const ack = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.owner)).orderBy(desc(devOutbox.createdAt)).limit(5);
+    expect(show(ack)).toMatch(new RegExp(`${req.ref}[\\s\\S]*grievance redressal officer`, "i"));
+    await refused(updateDataRequest(await ctxFor(A.rm), { requestId: req.id, status: "completed", response: "The RM cannot answer a data request" }), "NO_PERMISSION");
+    await refused(updateDataRequest(await ctxFor(A.risk), { requestId: req.id, status: "completed", response: "Done" }), "REASON_REQUIRED");
+    await updateDataRequest(await ctxFor(A.risk), { requestId: req.id, status: "completed", response: "We corrected the date of birth and checked it against the identity document you sent." });
+    // A request past its time limit becomes an exception for compliance.
+    const late = await raiseDataRequest(owner, { kind: "access", details: "Please send us the personal data you hold on our guarantor (synthetic)." });
+    await getDb().update(dataRequests).set({ dueAt: new Date(Date.now() - 86_400_000) }).where(eq(dataRequests.id, late.id));
+    await runJob("data.retention");
+    const [ex] = await getDb().select().from(exceptions).where(and(eq(exceptions.code, "DATA_REQUEST_OVERDUE"), eq(exceptions.entityId, late.id)));
+    expect(ex).toBeDefined();
   });
 
   it("a referral partner is identity-checked and screened by risk and compliance before it can be paid", async () => {
