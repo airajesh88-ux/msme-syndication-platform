@@ -90,6 +90,15 @@ export default async function BorrowerLendersPage() {
           );
         })}
         {r.lenders.length === 0 && r.questions.length === 0 && <Card><p className="text-sm text-slate-600">No lenders proposed yet.</p></Card>}
+        {r.views.length > 0 && (
+          <Card title="Who opened your files">
+            <p className="mb-2 text-sm text-slate-600">Every time a lender opens your deal room or downloads a file, it is recorded here.</p>
+            <table data-testid="room-views">
+              <thead><tr><th>When</th><th>Lender</th><th>What</th></tr></thead>
+              <tbody>{r.views.map((v, i) => <tr key={i}><td>{fmtDate(v.at)}</td><td>{v.lender}</td><td>{v.action === "download" ? `Downloaded ${v.itemTitle ?? "a file"}` : "Opened the deal room"}</td></tr>)}</tbody>
+            </table>
+          </Card>
+        )}
       </div>
     </AppShell>
   );

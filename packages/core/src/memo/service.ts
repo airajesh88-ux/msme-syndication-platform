@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { writeAudit } from "@msme/audit";
+import { DECLINE_REASONS, declineKey } from "../workflow/definition";
 import { evaluate } from "@msme/authz";
 import { attachments, authUser, committeeMeetings, committeeVotes, deals, memoDecisions, memoVersions, scores, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
@@ -100,7 +101,7 @@ export async function memoSubmissionGateTx(tx: Tx, dealId: string) {
   return memo;
 }
 
-export type DecisionInput = { acknowledgeDeviations?: boolean; revisitOn?: string | null; reason?: string | null };
+export type DecisionInput = { acknowledgeDeviations?: boolean; revisitOn?: string | null; reason?: string | null; declineCategory?: string | null };
 
 function addMonths(months: number) {
   const d = new Date();
@@ -166,7 +167,7 @@ export async function recordDecisionTx(tx: Tx, ctx: RequestContext, deal: typeof
       tx,
       deal.borrowerOrgId,
       `Update on your application ${deal.code}`,
-      `Thank you for applying through us. After reviewing ${deal.name}, we are not able to take it forward to lenders at this time. You are welcome to apply again from ${revisitOn}, and your relationship manager can talk you through what would help.`,
+      `Thank you for applying through us. After reviewing ${deal.name}, we are not able to take it forward to lenders at this time. Reason: ${DECLINE_REASONS[declineKey(input.declineCategory)].label}. ${DECLINE_REASONS[declineKey(input.declineCategory)].advice} You are welcome to apply again from ${revisitOn}, and your relationship manager can talk you through what would help. If you disagree with this decision you can raise a complaint from the Complaints page.`,
     );
   }
   const [d] = await tx

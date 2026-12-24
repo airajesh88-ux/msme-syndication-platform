@@ -6,8 +6,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import * as core from "@msme/core";
-import { acceptPartnerAgreement, acceptPlatformTerms, lenderOpportunities, onboardPartner, placeLegalHold, sendMandateLetter, signMandateLetter, tenantOf, termsStatus } from "@msme/core";
-import { auditEvents, closeDb, dealLenders, getDb, legalHolds, lenderAgreements, mandateLetters, referralAgreements, termSheets, withTenant } from "@msme/db";
+import { acceptPartnerAgreement, acceptPlatformTerms, lenderDealRoom, lenderOpportunities, nonCircumventionReport, onboardPartner, placeLegalHold, sendMandateLetter, signMandateLetter, signNda, tenantOf, termsStatus } from "@msme/core";
+import { auditEvents, closeDb, dealLenders, getDb, legalHolds, lenderAgreements, lenders, mandateLetters, referralAgreements, termSheets, withTenant } from "@msme/db";
 import { A, CASTINGS, PLATFORM, createDealFor, ctxFor, demoDeal, forceState, gap, newUser, orgId, refused, show } from "./_fixtures";
 /** Runs a write that may be refused; the test then reads the row to see whether it changed. */
 const attempt = (p: Promise<unknown>) => p.catch(() => undefined);
@@ -111,10 +111,23 @@ describe("Legal: signatures, immutability and the record", () => {
     await refused(sendMandateLetter(counsel, d.id), "NO_PERMISSION");
   });
 
-  gap("LEG-5", "a non-circumvention report ties a lender's access (NDA, views, downloads) to a borrower for the protection period", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.nonCircumventionReport ?? c.lenderAccessReport)).toBe("function");
-  });
+  it("a non-circumvention report ties a lender's access (NDA, views, downloads) to a borrower for the protection period", async () => {
+    const d = await demoDeal("Legal non-circumvention deal", { amountRupees: 20_000_000, toRoom: true });
+    const [bank] = await getDb().select().from(lenders).where(eq(lenders.code, "LN-BANK1"));
+    const [dl] = await getDb().select().from(dealLenders).where(and(eq(dealLenders.dealId, d.id), eq(dealLenders.lenderId, bank!.id)));
+    await signNda(await ctxFor(A.bankAdmin), { dealLenderId: dl!.id, fullName: "Leela Lender", confirm: true });
+    await lenderDealRoom(await ctxFor(A.bankCredit), d.id);
+    const counsel = await newUser(await orgId(PLATFORM), "legal_counsel", "Circumvention Counsel");
+    const r = await nonCircumventionReport(counsel, await orgId(CASTINGS));
+    const e = r.entries.find((x) => x.dealCode === d.code && x.lender.startsWith("Demo Bank"))!;
+    expect(e).toBeDefined();
+    expect(e.ndaSignedName).toBe("Leela Lender");
+    expect(e.roomOpens).toBeGreaterThan(0);
+    const expected = new Date(e.lastAccess!);
+    expected.setUTCMonth(expected.getUTCMonth() + r.months);
+    expect(e.protectedUntil).toBe(expected.toISOString());
+    await refused(nonCircumventionReport(await ctxFor(A.owner), await orgId(CASTINGS)), "NO_PERMISSION", "WRONG_ORG_TYPE");
+  }, 180_000);
 
   it("every user accepts the platform terms and privacy notice at first sign-in, and the version is recorded", async () => {
     const someone = await newUser(await orgId(CASTINGS), "borrower_finance", "Terms Reader");

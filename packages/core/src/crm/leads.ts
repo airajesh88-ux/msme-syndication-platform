@@ -199,13 +199,30 @@ const activitySchema = z.object({
   kind: z.enum(ACTIVITY_KINDS),
   summary: z.string().trim().min(3).max(2000),
   isPrivate: z.boolean().default(false),
+  /** A follow-up date: the RM gets a task for it, due that morning (role review SALES-3). */
+  nextActionOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2027-01-10").optional(),
 });
+
+export const LOST_REASONS = {
+  not_eligible: "Outside our lending criteria",
+  lost_to_bank: "Went with their existing bank",
+  lost_to_competitor: "Went with another arranger",
+  no_response: "Stopped responding",
+  withdrew: "Decided not to borrow",
+  other: "Something else",
+} as const;
+export type LostReason = keyof typeof LOST_REASONS;
 
 export async function addActivity(ctx: RequestContext, raw: z.input<typeof activitySchema>) {
   const input = activitySchema.parse(raw);
   return act(ctx, "lead.manage", {}, async (tx) => {
     const l = await ownLeadForUpdate(ctx, tx, input.leadId);
     const [a] = await tx.insert(activities).values({ leadId: l.id, kind: input.kind, summary: input.summary, isPrivate: input.isPrivate, createdBy: ctx.principal.userId }).returning();
+    if (input.nextActionOn) {
+      const due = new Date(`${input.nextActionOn}T03:30:00Z`); // 9 AM in India
+      if (Number.isNaN(due.getTime()) || input.nextActionOn < new Date().toISOString().slice(0, 10)) throw new DomainError("BAD_DATE", "Pick a follow-up date from today on");
+      await tx.insert(tasks).values({ orgId: ctx.principal.activeOrgId, title: input.summary.slice(0, 200), description: `Follow up on lead ${l.code} (${l.companyName})`, assigneeRole: "relationship_manager", assigneeUserId: ctx.principal.userId, dueAt: due, href: `/staff/leads/${l.id}`, templateKey: "lead_follow_up", createdBy: ctx.principal.userId });
+    }
     if (l.status === "new") await tx.update(leads).set({ status: "contacted", updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(leads.id, l.id));
     // Private notes stay out of the shared audit details too.
     await writeAudit(tx, actorOf(ctx), { action: "lead.activity_added", entityType: "lead", entityId: l.id, after: { kind: input.kind, private: input.isPrivate, summary: input.isPrivate ? "[private]" : input.summary } });
@@ -249,12 +266,14 @@ export async function saveQualification(ctx: RequestContext, raw: z.input<typeof
   });
 }
 
-export async function rejectLead(ctx: RequestContext, raw: { leadId: string; reason: string }) {
+export async function rejectLead(ctx: RequestContext, raw: { leadId: string; reason: string; category?: LostReason }) {
   if ((raw.reason ?? "").trim().length < 5) throw new DomainError("REASON_REQUIRED", "Write a reason of at least 5 characters");
+  const category: LostReason = raw.category ?? "other";
+  if (!(category in LOST_REASONS)) throw new DomainError("INVALID", "Pick why the lead was lost");
   return act(ctx, "lead.manage", {}, async (tx) => {
     const l = await ownLeadForUpdate(ctx, tx, raw.leadId);
-    await tx.update(leads).set({ status: "rejected", rejectedReason: raw.reason.trim(), updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(leads.id, l.id));
-    await writeAudit(tx, actorOf(ctx), { action: "lead.rejected", entityType: "lead", entityId: l.id, after: { reason: raw.reason.trim() } });
+    await tx.update(leads).set({ status: "rejected", rejectedReason: raw.reason.trim(), rejectedCategory: category, updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(leads.id, l.id));
+    await writeAudit(tx, actorOf(ctx), { action: "lead.rejected", entityType: "lead", entityId: l.id, after: { reason: raw.reason.trim(), category } });
     return { ok: true };
   });
 }

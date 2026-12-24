@@ -342,11 +342,23 @@ export async function borrowerDealRoom(ctx: RequestContext) {
   return read(ctx, "task.view", async (tx) => {
     const myDeals = await tx.select({ id: deals.id, code: deals.code, name: deals.name, amountPaise: deals.amountPaise }).from(deals).where(eq(deals.borrowerOrgId, ctx.principal.activeOrgId));
     const ids = myDeals.map((d) => d.id);
-    if (!ids.length) return { deals: [], lenders: [], questions: [], termSheets: [] };
+    if (!ids.length) return { deals: [], lenders: [], questions: [], termSheets: [], views: [] };
     const list = await tx.select({ dl: dealLenders, name: organizations.name }).from(dealLenders).leftJoin(organizations, eq(organizations.id, dealLenders.lenderOrgId)).where(inArray(dealLenders.dealId, ids)).orderBy(dealLenders.rank);
     const questions = await tx.select().from(dealQuestions).where(inArray(dealQuestions.dealId, ids)).orderBy(desc(dealQuestions.createdAt));
     const sheets = await tx.select().from(termSheets).where(and(inArray(termSheets.dealId, ids), ne(termSheets.status, "superseded"))).orderBy(desc(termSheets.versionNo));
-    return { deals: myDeals, lenders: list, questions, termSheets: sheets };
+    // Which lenders opened the room or downloaded files, and when (role review BOR-2). The deals are
+    // the borrower's own (read above under its own access), so the log is read for those deals only.
+    const views = await withTenant(SYSTEM_CONTEXT, (t) =>
+      t
+        .select({ dealId: dealViews.dealId, lender: organizations.name, action: dealViews.action, itemTitle: dealRoomItems.title, at: dealViews.at })
+        .from(dealViews)
+        .innerJoin(organizations, eq(organizations.id, dealViews.lenderOrgId))
+        .leftJoin(dealRoomItems, eq(dealRoomItems.id, dealViews.itemId))
+        .where(and(inArray(dealViews.dealId, ids), ne(dealViews.action, "view_teaser")))
+        .orderBy(desc(dealViews.at))
+        .limit(200),
+    );
+    return { deals: myDeals, lenders: list, questions, termSheets: sheets, views };
   });
 }
 
@@ -537,6 +549,8 @@ const commitSchema = z.object({
   tenorMonths: z.coerce.number().int().min(1).max(360),
   conditions: z.string().trim().max(2000).optional(),
   status: z.enum(["indicative", "firm", "withdrawn"]),
+  /** Needed to withdraw a firm commitment; the borrower is told (role review LEN-3). */
+  withdrawnReason: z.string().trim().max(1000).optional(),
 });
 
 /** A lender makes or changes its commitment. Once allocated it can no longer change it alone. */
@@ -552,13 +566,18 @@ export async function submitCommitment(ctx: RequestContext, raw: z.input<typeof 
     if (!dl || dl.status !== "nda_signed") throw new DomainError("NO_ACCESS", "Sign the NDA first");
     const [mine] = await tx.select().from(commitments).where(and(eq(commitments.dealId, input.dealId), eq(commitments.lenderId, dl.lenderId))).for("update");
     if (mine?.allocatedPaise != null && mine.allocatedPaise > 0n) throw new DomainError("ALLOCATED", "The arranger has allocated against this commitment; ask them to change it");
-    const values = { amountPaise: amount, rateBps: Math.round(input.ratePct * 100), tenorMonths: input.tenorMonths, conditions: input.conditions ?? null, status: input.status, submittedBy: ctx.principal.userId, updatedAt: new Date() };
+    const withdrawingFirm = input.status === "withdrawn" && mine?.status === "firm";
+    if (withdrawingFirm && (input.withdrawnReason ?? "").length < 10) throw new DomainError("REASON_REQUIRED", "Say why you are withdrawing a firm commitment (at least 10 characters). The borrower and the arranger are told.");
+    const values = { amountPaise: amount, rateBps: Math.round(input.ratePct * 100), tenorMonths: input.tenorMonths, conditions: input.conditions ?? null, status: input.status, withdrawnReason: input.status === "withdrawn" ? (input.withdrawnReason ?? null) : null, submittedBy: ctx.principal.userId, updatedAt: new Date() };
     if (mine) await tx.update(commitments).set(values).where(eq(commitments.id, mine.id));
     else await tx.insert(commitments).values({ dealId: input.dealId, lenderId: dl.lenderId, lenderOrgId: ctx.principal.activeOrgId, ...values });
-    await notifyRole(tx, "structuring_lead", `Commitment on ${deal.code}`, `A lender marked its commitment ${input.status}: ₹${crore(amount)} crore at ${input.ratePct}%.`);
+    await notifyRole(tx, "structuring_lead", `Commitment on ${deal.code}`, `A lender marked its commitment ${input.status}: ₹${crore(amount)} crore at ${input.ratePct}%.${withdrawingFirm ? ` Reason: ${input.withdrawnReason}` : ""}`);
+
     await writeAudit(tx, actorOf(ctx), { action: "commitment.submitted", entityType: "deal", entityId: input.dealId, before: mine ? { amountPaise: String(mine.amountPaise), status: mine.status } : null, after: { amountPaise: String(amount), rateBps: values.rateBps, status: input.status } });
-    return { dealId: deal.id, withdrawn: input.status === "withdrawn" };
+    return { dealId: deal.id, borrowerOrgId: deal.borrowerOrgId, code: deal.code, withdrawn: input.status === "withdrawn", withdrawingFirm };
   });
+  // The borrower's users are outside the lender's view, so the notice is sent with the platform's access.
+  if (out.withdrawingFirm) await withTenant(SYSTEM_CONTEXT, (tx) => notifyOrg(tx, out.borrowerOrgId, `A lender withdrew its commitment on ${out.code}`, `A lender withdrew its firm commitment. The reason it gave: ${input.withdrawnReason} Your arranger is looking for other lenders and will keep you informed.`));
   if (out.withdrawn) await withTenant(SYSTEM_CONTEXT, (tx) => rematchTask(tx, out.dealId, "a lender withdrew its commitment", null));
   return { ok: true };
 }

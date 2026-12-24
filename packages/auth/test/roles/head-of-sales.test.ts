@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { desc, eq } from "drizzle-orm";
 import { acceptPartnerAgreement, addActivity, createDeal, createLead, getLead, misView, onboardPartner, partnerPortal, referLead, rejectLead, takeLead, transitionDeal } from "@msme/core";
 import { closeDb, getDb, leads, referralAgreements, tasks } from "@msme/db";
-import { A, CASTINGS, PLATFORM, ctxFor, forceState, gap, newUser, orgId, refused, uniq, show } from "./_fixtures";
+import { A, CASTINGS, PLATFORM, ctxFor, forceState, newUser, orgId, refused, uniq, show } from "./_fixtures";
 import type { RequestContext } from "@msme/core";
 
 afterAll(() => closeDb());
@@ -91,24 +91,33 @@ describe("Head of Sales: pipeline and partner channel", () => {
     expect(rm!.approved).toBeLessThanOrEqual(rm!.deals);
   });
 
-  gap("SALES-3", "an RM can set a next-action date on a lead activity and gets a task for it", async () => {
+  it("an RM can set a next-action date on a lead activity and gets a task for it", async () => {
     const rm = await ctxFor(A.rm);
     const l = await createLead(rm, { ...base, companyName: `${uniq("Follow-up Co")} (synthetic)` } as never);
-    await addActivity(rm, { leadId: l.id, kind: "call", summary: "Call back after their board meeting", nextActionOn: "2027-01-10" } as never);
-    const t = await getDb().select().from(tasks).where(eq(tasks.title, "Call back after their board meeting"));
-    expect(t.length).toBe(1);
+    const summary = `Call back after their board meeting ${uniq("fu")}`;
+    await addActivity(rm, { leadId: l.id, kind: "call", summary, nextActionOn: "2027-01-10" });
+    const t = await getDb().select().from(tasks).where(eq(tasks.title, summary));
+    expect(t).toHaveLength(1);
+    expect(t[0]).toMatchObject({ assigneeUserId: rm.principal.userId, href: `/staff/leads/${l.id}` });
+    expect(t[0]!.dueAt.toISOString()).toBe("2027-01-10T03:30:00.000Z");
+    await refused(addActivity(rm, { leadId: l.id, kind: "call", summary: "A date in the past", nextActionOn: "2020-01-01" }), "BAD_DATE");
   });
 
-  gap("SALES-4", "a partner sees what it has earned and been paid", async () => {
-    const view = (await partnerPortal(p1)) as Record<string, unknown>;
-    expect(view.payouts ?? view.earnings).toBeDefined();
+  it("a partner sees what it has earned and been paid", async () => {
+    const view = await partnerPortal(p1);
+    expect(Array.isArray(view.payouts)).toBe(true);
+    expect(view.earned).toMatchObject({ pendingPaise: expect.any(BigInt), approvedPaise: expect.any(BigInt), paidPaise: expect.any(BigInt) });
+    const total = view.payouts.reduce((t, x) => t + x.netPaise, 0n);
+    expect(view.earned.pendingPaise + view.earned.approvedPaise + view.earned.paidPaise).toBe(total);
   });
 
-  gap("SALES-5", "a lost lead is rejected with a reason category that can be counted", async () => {
+  it("a lost lead is rejected with a reason category that can be counted", async () => {
     const rm = await ctxFor(A.rm);
     const l = await createLead(rm, { ...base, companyName: `${uniq("Lost Co")} (synthetic)` } as never);
-    await rejectLead(rm, { leadId: l.id, reason: "Went with their existing bank", category: "lost_to_bank" } as never);
+    await rejectLead(rm, { leadId: l.id, reason: "Went with their existing bank", category: "lost_to_bank" });
     const [row] = await getDb().select().from(leads).where(eq(leads.id, l.id));
     expect(row).toHaveProperty("rejectedCategory", "lost_to_bank");
+    const m = await misView(await ctxFor(A.head));
+    expect(m.lostReasons.find((r) => r.category === "lost_to_bank")!.leads).toBeGreaterThan(0);
   });
 });

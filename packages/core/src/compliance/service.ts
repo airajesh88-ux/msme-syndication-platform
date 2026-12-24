@@ -66,7 +66,7 @@ export async function acceptPlatformTerms(input: { userId: string; version: stri
 
 const KINDS = ["access", "correction", "erasure", "nomination"] as const;
 export const DATA_REQUEST_KINDS: Record<(typeof KINDS)[number], string> = {
-  access: "See the personal data you hold about me",
+  access: "See the personal data you hold on me",
   correction: "Correct my personal data",
   erasure: "Erase my personal data",
   nomination: "Nominate someone to act for me",

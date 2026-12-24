@@ -1,8 +1,8 @@
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { writeAudit } from "@msme/audit";
-import { leads, organizations, referralAgreements, referralPartners, type Tx } from "@msme/db";
+import { deals, leads, organizations, payees, payouts, referralAgreements, referralPartners, SYSTEM_CONTEXT, withTenant, type Tx } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
 import { act, actorOf, DomainError, read, type RequestContext } from "../context";
@@ -98,13 +98,31 @@ export async function setPartnerStatus(ctx: RequestContext, partnerId: string, s
 export async function partnerPortal(ctx: RequestContext) {
   return read(ctx, "lead.refer", async (tx) => {
     const [partner] = await tx.select().from(referralPartners).where(eq(referralPartners.orgId, ctx.principal.activeOrgId));
-    if (!partner) return { partner: null, agreement: null, leads: [] };
+    if (!partner) return { partner: null, agreement: null, leads: [], payouts: [], earned: { pendingPaise: 0n, approvedPaise: 0n, paidPaise: 0n } };
     const [agreement] = await tx.select().from(referralAgreements).where(eq(referralAgreements.partnerId, partner.id)).orderBy(desc(referralAgreements.docVersion)).limit(1);
     const own = await tx
       .select({ id: leads.id, code: leads.code, companyName: leads.companyName, status: leads.status, requestedAmountPaise: leads.requestedAmountPaise, createdAt: leads.createdAt, sector: leads.sector })
       .from(leads)
       .orderBy(desc(leads.createdAt));
-    return { partner, agreement: agreement ?? null, leads: own };
+    // What the partner has earned and been paid (role review SALES-4). Payouts are the platform's
+    // records, so they are read for this partner's own payee only.
+    const earnings = await withTenant(SYSTEM_CONTEXT, (t) =>
+      t
+        .select({ id: payouts.id, dealCode: deals.code, grossPaise: payouts.grossPaise, tdsPaise: payouts.tdsPaise, netPaise: payouts.netPaise, status: payouts.status, createdAt: payouts.createdAt })
+        .from(payouts)
+        .innerJoin(payees, eq(payees.id, payouts.payeeId))
+        .leftJoin(deals, eq(deals.id, payouts.dealId))
+        .where(and(eq(payees.orgId, ctx.principal.activeOrgId), ne(payouts.status, "rejected")))
+        .orderBy(desc(payouts.createdAt)),
+    );
+    const sum = (rows: typeof earnings) => rows.reduce((t, r) => t + r.netPaise, 0n);
+    return {
+      partner,
+      agreement: agreement ?? null,
+      leads: own,
+      payouts: earnings,
+      earned: { pendingPaise: sum(earnings.filter((e) => e.status === "pending_approval")), approvedPaise: sum(earnings.filter((e) => e.status === "approved")), paidPaise: sum(earnings.filter((e) => e.status === "exported")) },
+    };
   });
 }
 

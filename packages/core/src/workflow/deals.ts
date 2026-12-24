@@ -7,10 +7,11 @@ import { act, actorOf, DomainError, logDenial, logStaffAccess, read, type Reques
 import { platformOrgId, workflowConfig } from "./config";
 import { checklistStatusTx } from "../documents/service";
 import { borrowerProfiles, persons } from "@msme/db";
-import { findTransition, isDealState, STATE_LABELS, TERMINAL_STATES, transitionsFrom, type DealState, type TransitionDef } from "./definition";
+import { DECLINE_REASONS, findTransition, isDealState, STATE_LABELS, TERMINAL_STATES, transitionsFrom, type DealState, type TransitionDef, declineKey } from "./definition";
 import { castVote, memoSubmissionGateTx, needsCommitteeTx, recordDecisionTx } from "../memo/service";
 import { outreachGateTx, termSheetGateTx } from "../dealroom/service";
 import { closingGateTx } from "../finance/service";
+import { notifyOrg } from "../crm/notify";
 
 export const LOAN_TYPES = ["Term loan", "Working capital", "Machinery finance", "Supply chain finance", "Refinance"] as const;
 
@@ -216,7 +217,11 @@ const transitionSchema = z.object({
   acknowledgeDeviations: z.boolean().optional(),
   /** On a decline: when the borrower may apply again (defaults from config). */
   revisitOn: z.string().optional(),
+  /** On a decline: the reason category the borrower is told, with what it can do (role review BOR-5). */
+  declineCategory: z.string().optional(),
 });
+
+
 
 /**
  * Moves a deal to another stage (SPEC 6.1). Illegal moves are refused; the actor needs the
@@ -279,9 +284,9 @@ export async function transitionDeal(ctx: RequestContext, raw: z.input<typeof tr
       }
       if (wf.state === "in_approval") {
         if (def.to === "approved" && (await needsCommitteeTx(tx, deal.amountPaise))) throw new DomainError("COMMITTEE_REQUIRED", "This amount needs a credit committee decision");
-        await recordDecisionTx(tx, ctx, deal, def.to, { acknowledgeDeviations: input.acknowledgeDeviations, revisitOn: input.revisitOn, reason: input.reason });
+        await recordDecisionTx(tx, ctx, deal, def.to, { acknowledgeDeviations: input.acknowledgeDeviations, revisitOn: input.revisitOn, reason: input.reason, declineCategory: input.declineCategory });
       }
-      return applyDealMoveTx(tx, ctx, deal, wf, def, { reason: input.reason ?? null, override, failures });
+      return applyDealMoveTx(tx, ctx, deal, wf, def, { reason: input.reason ?? null, override, failures, declineCategory: input.declineCategory });
     },
   );
 }
@@ -293,7 +298,7 @@ export async function applyDealMoveTx(
   deal: typeof deals.$inferSelect,
   wf: typeof workflowInstances.$inferSelect,
   def: TransitionDef,
-  opts: { reason: string | null; override: string | null; failures: { id: string; title: string }[] },
+  opts: { reason: string | null; override: string | null; failures: { id: string; title: string }[]; declineCategory?: string },
 ) {
       const { override, failures } = opts;
       const input = { reason: opts.reason };
@@ -323,6 +328,14 @@ export async function applyDealMoveTx(
         before: { state: wf.state },
         after: { state: def.to, kind: def.kind, reason: input.reason ?? null, overrideReason: override, skippedTasks: override ? failures.map((f) => f.title) : [], cancelledTasks: cancelled, transitionId: tr!.id },
       });
+      // A credit decline already tells the borrower, with the revisit date, from the decision record.
+      if (def.to === "declined" && wf.state !== "in_approval") {
+        // The borrower is told in words it can act on; the staff's own note stays internal.
+        const key = declineKey(opts.declineCategory);
+        const r = DECLINE_REASONS[key];
+        await notifyOrg(tx, deal.borrowerOrgId, `Your application ${deal.code} was not taken forward`, `We are not able to take ${deal.name} forward. Reason: ${r.label}. ${r.advice} If you disagree with this decision you can raise a complaint from the Complaints page.`);
+        await writeAudit(tx, actorOf(ctx), { action: "deal.decline_notified", entityType: "deal", entityId: deal.id, after: { category: key } });
+      }
       const created = await createStageTasks(tx, deal, def.to, ctx.principal.userId);
       return { from: wf.state as DealState, to: def.to, override: Boolean(override), tasksCreated: created.length };
 }

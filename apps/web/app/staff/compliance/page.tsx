@@ -23,6 +23,7 @@ export default async function CompliancePage() {
     <AppShell s={s}>
       <div className="space-y-4">
         <h1>Compliance</h1>
+        {has("lender.view") && <p className="text-sm"><a className="text-blue-700 underline" href="/staff/compliance/non-circumvention">Non-circumvention report</a>: which lenders saw a borrower, and until when the introduction is protected.</p>}
         <Card title={`Complaints (${open.length} open)`}>
           {v.grievances.length === 0 ? <p className="text-sm text-slate-600">No complaints.</p> : (
             <table>

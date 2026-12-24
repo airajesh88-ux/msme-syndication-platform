@@ -48,6 +48,15 @@ export default async function PartnerPage() {
                 </table>
               )}
             </Card>
+            <Card title="Your referral fees">
+              <p className="mb-2 text-sm">Paid {fmtPaise(p.earned.paidPaise)}, approved and waiting to be paid {fmtPaise(p.earned.approvedPaise)}, waiting for approval {fmtPaise(p.earned.pendingPaise)}. Amounts are after tax deducted at source.</p>
+              {p.payouts.length === 0 ? <p className="text-sm text-slate-600">No referral fees yet. A fee falls due when a business you referred has its loan disbursed.</p> : (
+                <table>
+                  <thead><tr><th>Deal</th><th>Fee</th><th>Tax deducted</th><th>You receive</th><th>Status</th></tr></thead>
+                  <tbody>{p.payouts.map((x) => <tr key={x.id}><td>{x.dealCode ?? ""}</td><td>{fmtPaise(x.grossPaise)}</td><td>{fmtPaise(x.tdsPaise)}</td><td>{fmtPaise(x.netPaise)}</td><td><Badge tone={x.status === "exported" ? "green" : "amber"}>{x.status === "exported" ? "Paid" : x.status === "approved" ? "Approved" : "Awaiting approval"}</Badge></td></tr>)}</tbody>
+                </table>
+              )}
+            </Card>
             {p.partner.status === "active" && (
               <Card title="Refer a business">
                 <ActionForm action={referAction} submit="Send referral" className="grid gap-3 md:grid-cols-2">

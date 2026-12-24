@@ -32,7 +32,7 @@ import { notifyOrg } from "../crm/notify";
 import { sha256 } from "../crm/documents";
 import { defineJob } from "../jobs/runner";
 import { acknowledgeComplaint, dataRequestsTx, legalHoldsTx } from "../compliance/service";
-import { byChannelTx, byLenderTx, byRmTx, feeForecastTx } from "../reports/service";
+import { byChannelTx, byLenderTx, byRmTx, feeForecastTx, lostReasonsTx } from "../reports/service";
 
 export type MonitoringRules = { alert_within_hours: number; submission_due_days: number; watchlist_review_days: number; grievance_resolution_days: number; grievance_escalation_days: number };
 const SYSTEM = { userId: null, orgId: null };
@@ -472,8 +472,8 @@ export async function misView(ctx: RequestContext) {
     const [fees] = (await tx.execute(sql`select coalesce(sum(i.total_paise), 0)::text as invoiced, coalesce((select sum(r.amount_paise) from receipts r join invoices i2 on i2.id = r.invoice_id where i2.status <> 'cancelled'), 0)::text as received, coalesce(sum(i.total_paise) filter (where i.status = 'issued' and i.due_on < to_char(now(), 'YYYY-MM-DD')), 0)::text as overdue from invoices i where i.status <> 'cancelled'`)).rows as { invoiced: string; received: string; overdue: string }[];
     const timeInStage = (await tx.execute(sql`with t as (select instance_id, to_state, occurred_at, lead(occurred_at) over (partition by instance_id order by occurred_at) as next_at from workflow_transitions) select to_state as stage, round(avg(extract(epoch from next_at - occurred_at)) / 86400.0, 1)::float as days, count(*)::int as moves from t where next_at is not null group by to_state`)).rows as { stage: string; days: number; moves: number }[];
     const [portfolio] = (await tx.execute(sql`select count(distinct d.id)::int as live, coalesce(sum(d.amount_paise), 0)::text as amount_paise, (select count(*)::int from watchlist where removed_at is null) as watchlist, (select count(*)::int from monitoring_alerts where status = 'open' and kind = 'covenant_breach') as breaches, (select count(*)::int from monitoring_alerts where status = 'open' and kind = 'submission_overdue') as overdue from deals d join workflow_instances w on w.entity_type = 'deal' and w.entity_id = d.id where w.state in ('disbursed','monitoring','renewal_due')`)).rows as { live: number; amount_paise: string; watchlist: number; breaches: number; overdue: number }[];
-    const [forecast, byChannel, byLender, byRm] = [await feeForecastTx(tx), await byChannelTx(tx), await byLenderTx(tx), await byRmTx(tx)];
-    return { pipeline, reached: Object.fromEntries(reached.map((r) => [r.to_state, r.n])), leads: leadCount!, deals: dealCount!.n, fees: fees!, timeInStage, portfolio: portfolio!, forecast, byChannel, byLender, byRm };
+    const [forecast, byChannel, byLender, byRm, lostReasons] = [await feeForecastTx(tx), await byChannelTx(tx), await byLenderTx(tx), await byRmTx(tx), await lostReasonsTx(tx)];
+    return { lostReasons, pipeline, reached: Object.fromEntries(reached.map((r) => [r.to_state, r.n])), leads: leadCount!, deals: dealCount!.n, fees: fees!, timeInStage, portfolio: portfolio!, forecast, byChannel, byLender, byRm };
   });
 }
 

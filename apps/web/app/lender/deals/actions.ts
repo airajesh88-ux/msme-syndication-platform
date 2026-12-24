@@ -23,7 +23,7 @@ export async function askAction(_: unknown, fd: FormData) {
 export async function commitAction(_: unknown, fd: FormData) {
   const id = str(fd, "dealId");
   return done(
-    await runAction((ctx) => submitCommitment(ctx, { dealId: id, amountRupees: str(fd, "amountRupees"), ratePct: str(fd, "ratePct"), tenorMonths: str(fd, "tenorMonths"), conditions: str(fd, "conditions") || undefined, status: str(fd, "status") as "indicative" | "firm" | "withdrawn" }), "Commitment saved."),
+    await runAction((ctx) => submitCommitment(ctx, { dealId: id, amountRupees: str(fd, "amountRupees"), ratePct: str(fd, "ratePct"), tenorMonths: str(fd, "tenorMonths"), conditions: str(fd, "conditions") || undefined, status: str(fd, "status") as "indicative" | "firm" | "withdrawn", withdrawnReason: str(fd, "withdrawnReason") || undefined }), "Commitment saved."),
     id,
   );
 }

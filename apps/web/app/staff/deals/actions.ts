@@ -26,6 +26,7 @@ export async function transitionAction(_: unknown, fd: FormData): Promise<Action
         overrideReason: str(fd, "overrideReason") || undefined,
         acknowledgeDeviations: fd.get("acknowledgeDeviations") === "on",
         revisitOn: str(fd, "revisitOn") || undefined,
+        declineCategory: str(fd, "declineCategory") || undefined,
       }),
     "Moved.",
   );

@@ -118,3 +118,15 @@ export function transitionsFrom(from: string): TransitionDef[] {
 export function isDealState(s: string): s is DealState {
   return (ALL_DEAL_STATES as readonly string[]).includes(s);
 }
+
+/** Reason categories a declined borrower is told, each with what it can do (role review BOR-5). */
+export const DECLINE_REASONS = {
+  thin_security: { label: "Security cover too thin", advice: "More collateral or a guarantee could change the answer." },
+  weak_cash_flow: { label: "Cash flow does not cover the repayments", advice: "A smaller amount, a longer tenor or a further year of figures could change the answer." },
+  high_leverage: { label: "Existing borrowing is already high", advice: "Reducing current debt, or adding equity, could change the answer." },
+  documents: { label: "Documents incomplete or inconsistent", advice: "Your relationship manager will list what was missing or did not match." },
+  outside_policy: { label: "Outside the lenders' policy (sector, size or tenor)", advice: "Your relationship manager can tell you which lenders might fit later." },
+  other: { label: "Another reason", advice: "Your relationship manager will explain the reason and what could change it." },
+} as const;
+export type DeclineReason = keyof typeof DECLINE_REASONS;
+export const declineKey = (c?: string | null): DeclineReason => (c && c in DECLINE_REASONS ? (c as DeclineReason) : "other");

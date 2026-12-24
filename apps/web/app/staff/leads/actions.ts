@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addActivity, convertLead, createLead, rejectLead, saveQualification, takeLead } from "@msme/core";
+import { addActivity, convertLead, createLead, rejectLead, saveQualification, takeLead, type LostReason } from "@msme/core";
 import { runAction, str, type ActionResult } from "@/lib/actions";
 
 const leadInput = (fd: FormData) => ({
@@ -40,7 +40,7 @@ export async function takeLeadAction(_: unknown, fd: FormData) {
 
 export async function activityAction(_: unknown, fd: FormData) {
   const id = str(fd, "leadId");
-  return refresh(id)(await runAction((ctx) => addActivity(ctx, { leadId: id, kind: str(fd, "kind") as never, summary: str(fd, "summary"), isPrivate: fd.get("isPrivate") === "on" }), "Logged."));
+  return refresh(id)(await runAction((ctx) => addActivity(ctx, { leadId: id, kind: str(fd, "kind") as never, summary: str(fd, "summary"), isPrivate: fd.get("isPrivate") === "on", nextActionOn: str(fd, "nextActionOn") || undefined }), str(fd, "nextActionOn") ? "Logged, with a follow-up task." : "Logged."));
 }
 
 export async function qualifyAction(_: unknown, fd: FormData) {
@@ -77,5 +77,5 @@ export async function convertAction(_: unknown, fd: FormData): Promise<ActionRes
 
 export async function rejectLeadAction(_: unknown, fd: FormData) {
   const id = str(fd, "leadId");
-  return refresh(id)(await runAction((ctx) => rejectLead(ctx, { leadId: id, reason: str(fd, "reason") }), "Lead closed."));
+  return refresh(id)(await runAction((ctx) => rejectLead(ctx, { leadId: id, reason: str(fd, "reason"), category: (str(fd, "category") || "other") as LostReason }), "Lead closed."));
 }

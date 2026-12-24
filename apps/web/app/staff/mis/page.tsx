@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { misView, STATE_LABELS, type DealState } from "@msme/core";
+import { LOST_REASONS, misView, STATE_LABELS, type DealState } from "@msme/core";
 import { AppShell } from "@/components/app-shell";
 import { Card, fmtPaise } from "@/components/ui";
 import { requireSession } from "@/lib/session";
@@ -61,6 +61,14 @@ export default async function MisPage() {
             <thead><tr><th>Channel</th><th>Leads</th><th>Converted</th><th>Fees invoiced</th></tr></thead>
             <tbody>{m.byChannel.map((c) => <tr key={c.channel}><td>{c.channel}</td><td>{c.leads}</td><td>{c.converted} ({c.conversionPct}%)</td><td>{fmtPaise(c.feesPaise)}</td></tr>)}</tbody>
           </table>
+        </Card>
+        <Card title="Why leads were lost">
+          {m.lostReasons.length === 0 ? <p className="text-sm text-slate-600">No lost leads.</p> : (
+            <table>
+              <thead><tr><th>Reason</th><th>Leads</th></tr></thead>
+              <tbody>{m.lostReasons.map((l) => <tr key={l.category}><td>{LOST_REASONS[l.category as keyof typeof LOST_REASONS] ?? l.category}</td><td>{l.leads}</td></tr>)}</tbody>
+            </table>
+          )}
         </Card>
         <Card title="By relationship manager">
           <table>

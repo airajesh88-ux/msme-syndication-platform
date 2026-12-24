@@ -128,6 +128,8 @@ export const commitments = pgTable(
     tenorMonths: integer("tenor_months").notNull(),
     conditions: text("conditions"),
     status: text("status").notNull(), // indicative | firm | withdrawn
+    /** Why a lender withdrew a firm commitment (role review LEN-3). */
+    withdrawnReason: text("withdrawn_reason"),
     allocatedPaise: paise("allocated_paise"),
     allocatedBy: uuid("allocated_by"),
     allocatedAt: timestamp("allocated_at", { withTimezone: true }),

@@ -59,6 +59,7 @@ export default async function LenderRoomPage({ params }: { params: Promise<{ id:
               <Field label="Tenor (months)"><input name="tenorMonths" required type="number" defaultValue={c?.tenorMonths ?? room.deal.tenorMonths ?? ""} className={inputCls} /></Field>
               <Field label="Status"><select name="status" defaultValue={c?.status ?? "indicative"} className={inputCls}><option value="indicative">Indicative</option><option value="firm">Firm</option><option value="withdrawn">Withdrawn</option></select></Field>
               <Field label="Conditions (optional)"><input name="conditions" defaultValue={c?.conditions ?? ""} className={inputCls} /></Field>
+              {c?.status === "firm" && <Field label="Reason, if you withdraw" hint="Needed to withdraw a firm commitment; the borrower and the arranger are told"><input name="withdrawnReason" className={inputCls} /></Field>}
             </ActionForm>
           )}
         </Card>

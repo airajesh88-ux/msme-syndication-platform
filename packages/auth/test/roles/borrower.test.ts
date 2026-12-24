@@ -6,8 +6,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { and, desc, eq } from "drizzle-orm";
-import { borrowerDealRoom, borrowerFinance, myDataRequests, raiseDataRequest, decideLender, giveConsent, myGrievances, raiseGrievance, readDocumentVersion, runGstPull, saveCompanyProfile, sendMandateLetter, signMandateLetter, transitionDeal, uploadDocument, withdrawConsent } from "@msme/core";
-import { closeDb, dealLenders, devOutbox, getDb } from "@msme/db";
+import { borrowerDealRoom, borrowerFinance, decideLender, giveConsent, lenderDealRoom, myDataRequests, myGrievances, raiseDataRequest, raiseGrievance, readDocumentVersion, runGstPull, saveCompanyProfile, sendMandateLetter, signMandateLetter, signNda, transitionDeal, uploadDocument, withdrawConsent } from "@msme/core";
+import { closeDb, dealLenders, devOutbox, getDb, lenders } from "@msme/db";
 import { syntheticPdf } from "../../scripts/demo-onboarding";
 import { A, CASTINGS, createDealFor, ctxFor, demoDeal, forceState, gap, newOrg, newUser, refused, show } from "./_fixtures";
 
@@ -80,10 +80,18 @@ describe("Borrower: its data, its signature, its deal", () => {
     expect(file("packages/auth/src/auth.ts")).toMatch(/phoneNumber\(/);
   });
 
-  gap("BOR-2", "the borrower can see which lenders opened its files, and when", async () => {
-    const room = (await borrowerDealRoom(await ctxFor(A.owner))) as Record<string, unknown>;
-    expect(room.views ?? room.viewLog).toBeDefined();
-  });
+  it("the borrower can see which lenders opened its files, and when", async () => {
+    const d = await demoDeal("Borrower view log deal", { amountRupees: 20_000_000, toRoom: true });
+    const [bank] = await getDb().select().from(lenders).where(eq(lenders.code, "LN-BANK1"));
+    const [dl] = await getDb().select().from(dealLenders).where(and(eq(dealLenders.dealId, d.id), eq(dealLenders.lenderId, bank!.id)));
+    await signNda(await ctxFor(A.bankAdmin), { dealLenderId: dl!.id, fullName: "Leela Lender", confirm: true });
+    await lenderDealRoom(await ctxFor(A.bankCredit), d.id);
+    const room = await borrowerDealRoom(await ctxFor(A.owner));
+    const mine = room.views.filter((v) => v.dealId === d.id);
+    expect(mine.some((v) => v.lender.startsWith("Demo Bank") && v.action === "open_room")).toBe(true);
+    // Another borrower sees none of it.
+    expect((await borrowerDealRoom(await ctxFor(A.textiles))).views.some((v) => v.dealId === d.id)).toBe(false);
+  }, 180_000);
 
   gap("BOR-3", "the borrower portal is available in Hindi", () => {
     expect(() => file("apps/web/messages/hi.json")).not.toThrow();
@@ -96,8 +104,13 @@ describe("Borrower: its data, its signature, its deal", () => {
     await expect(raiseDataRequest(await ctxFor(A.owner), { kind: "erasure", details: "short" })).rejects.toThrow(/20 characters/);
   });
 
-  gap("BOR-5", "a declined borrower is given a reason category it can act on", async () => {
-    const mail = await getDb().select().from(devOutbox).where(and(eq(devOutbox.recipient, A.owner))).orderBy(desc(devOutbox.createdAt)).limit(5);
-    expect(show(mail)).toMatch(/Security cover too thin|reason/i);
+  it("a declined borrower is given a reason category it can act on, and the staff's own note stays internal", async () => {
+    const d = await createDealFor(A.rm, CASTINGS, "Declined with reason");
+    await transitionDeal(await ctxFor(A.rm), { dealId: d.id, to: "declined", reason: "Internal: promoter evasive on related-party sales", declineCategory: "thin_security" });
+    const mail = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.owner)).orderBy(desc(devOutbox.createdAt)).limit(5);
+    const notice = mail.find((m) => (m.subject ?? "").includes(d.code));
+    expect(notice?.body).toContain("Security cover too thin");
+    expect(notice?.body).toContain("More collateral or a guarantee");
+    expect(notice?.body).not.toContain("related-party");
   });
 });

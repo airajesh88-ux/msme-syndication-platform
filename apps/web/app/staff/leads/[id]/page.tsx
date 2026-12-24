@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { ACTIVITY_KINDS, DomainError, getLead, LOAN_TYPES } from "@msme/core";
+import { ACTIVITY_KINDS, DomainError, LOAN_TYPES, LOST_REASONS, getLead } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
@@ -91,10 +91,11 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
 
         <Card title="Activity">
           {mine && open && (
-            <ActionForm action={activityAction} submit="Log it" submitClassName={btnSecondaryCls} className="mb-3 grid gap-2 md:grid-cols-[8rem_1fr_auto_auto]">
+            <ActionForm action={activityAction} submit="Log it" submitClassName={btnSecondaryCls} className="mb-3 grid gap-2 md:grid-cols-[8rem_1fr_auto_auto_auto]">
               <input type="hidden" name="leadId" value={l.id} />
               <select name="kind" className={inputCls} aria-label="Kind">{ACTIVITY_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</select>
               <input name="summary" required minLength={3} placeholder="What happened" aria-label="What happened" className={inputCls} />
+              <label className="flex items-center gap-1 text-xs">Follow up on <input type="date" name="nextActionOn" aria-label="Follow-up date" className={`${inputCls} w-36`} /></label>
               <label className="flex items-center gap-1 text-xs"><input type="checkbox" name="isPrivate" /> Private note</label>
             </ActionForm>
           )}
@@ -111,6 +112,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           <Card title="Close this lead">
             <ActionForm action={rejectLeadAction} submit="Close lead" submitClassName={btnDangerCls} className="flex flex-wrap items-start gap-2" confirm="Close this lead?">
               <input type="hidden" name="leadId" value={l.id} />
+              <select name="category" className={`${inputCls} w-64`} aria-label="Why it was lost">{Object.entries(LOST_REASONS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>
               <input name="reason" required minLength={5} placeholder="Reason" aria-label="Reason" className={`${inputCls} w-96`} />
             </ActionForm>
           </Card>

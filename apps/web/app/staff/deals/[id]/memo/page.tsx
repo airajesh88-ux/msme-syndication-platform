@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { DomainError, fillText, memoView, renderMemo, STATE_LABELS, type DealState, type Deviation, type Figure, type Section } from "@msme/core";
+import { DECLINE_REASONS, DomainError, STATE_LABELS, fillText, memoView, renderMemo, type DealState, type Deviation, type Figure, type Section } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
@@ -134,6 +134,7 @@ export default async function MemoPage({ params, searchParams }: { params: Promi
                   {hidden}
                   <input type="hidden" name="to" value="declined" />
                   <Field label="Reason (required, kept internal)"><textarea name="reason" rows={2} required minLength={5} className={inputCls} /></Field>
+                  <Field label="Reason the borrower is told"><select name="declineCategory" className={inputCls}>{Object.entries(DECLINE_REASONS).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}</select></Field>
                   <Field label="Borrower may apply again from" hint="Leave empty for the default"><input type="date" name="revisitOn" className={inputCls} /></Field>
                 </ActionForm>
               </div>

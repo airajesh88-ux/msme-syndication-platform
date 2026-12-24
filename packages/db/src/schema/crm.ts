@@ -73,6 +73,8 @@ export const leads = pgTable(
     qualifiedAt: timestamp("qualified_at", { withTimezone: true }),
     qualifiedBy: uuid("qualified_by"),
     rejectedReason: text("rejected_reason"),
+    /** Why a lead was lost, as a category that can be counted (role review SALES-5). */
+    rejectedCategory: text("rejected_category"),
     dealId: uuid("deal_id").references(() => deals.id),
     ...auditColumns(),
   },

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { borrowerOnboarding, dealDocuments, DomainError, getDeal, listDealMandates, listRelationshipManagers, STATE_LABELS, taskTargets, type DealState } from "@msme/core";
+import { DECLINE_REASONS, DomainError, STATE_LABELS, borrowerOnboarding, dealDocuments, getDeal, listDealMandates, listRelationshipManagers, taskTargets, type DealState } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
@@ -91,6 +91,9 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
                       <input type="checkbox" name="acknowledgeDeviations" className="mt-1" />
                       <span>I have read the memo and its deviations from credit policy (<Link className="text-blue-700 underline" href={`/staff/deals/${d.deal.id}/memo`}>open the memo</Link>)</span>
                     </label>
+                  )}
+                  {m.to === "declined" && (
+                    <Field label="Reason the borrower is told"><select name="declineCategory" className={inputCls}>{Object.entries(DECLINE_REASONS).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}</select></Field>
                   )}
                   {m.to === "declined" && d.wf.state === "in_approval" && (
                     <Field label="Borrower may apply again from" hint="Leave empty for the default in credit policy"><input type="date" name="revisitOn" className={inputCls} /></Field>

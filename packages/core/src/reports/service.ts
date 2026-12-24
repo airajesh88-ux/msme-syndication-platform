@@ -143,3 +143,36 @@ export async function inspectionPack(ctx: RequestContext, input: { from: string;
     return pack;
   });
 }
+
+/**
+ * Non-circumvention evidence (LEG-5): for one borrower, each lender's NDA, room openings and
+ * downloads, first and last access, and when the protection period in the lender agreement ends.
+ */
+export async function nonCircumventionReport(ctx: RequestContext, borrowerOrgId: string) {
+  return act(ctx, "lender.view", {}, async (tx) => {
+    const terms = ((await getEffectiveConfigTx(tx, "lenders.agreement_terms"))?.value ?? initial("lenders.agreement_terms")) as { non_circumvention_months: number };
+    const rows = (await tx.execute(sql`select d.code as deal_code, o.name as lender, dl.status, dl.teaser_sent_at, dl.nda_signed_at, dl.nda_signed_name, dl.nda_sha256,
+        count(v.id) filter (where v.action = 'open_room')::int as opens,
+        count(v.id) filter (where v.action = 'download')::int as downloads,
+        min(v.at) as first_access, max(v.at) as last_access
+      from deal_lenders dl join deals d on d.id = dl.deal_id join organizations o on o.id = dl.lender_org_id
+      left join deal_views v on v.deal_id = dl.deal_id and v.lender_org_id = dl.lender_org_id
+      where d.borrower_org_id = ${borrowerOrgId} and (dl.teaser_sent_at is not null or dl.nda_signed_at is not null)
+      group by d.code, o.name, dl.status, dl.teaser_sent_at, dl.nda_signed_at, dl.nda_signed_name, dl.nda_sha256 order by d.code, o.name`)).rows as {
+      deal_code: string; lender: string; status: string; teaser_sent_at: string | null; nda_signed_at: string | null; nda_signed_name: string | null; nda_sha256: string | null; opens: number; downloads: number; first_access: string | null; last_access: string | null;
+    }[];
+    const entries = rows.map((r) => {
+      const anchor = r.last_access ?? r.nda_signed_at ?? r.teaser_sent_at;
+      const until = anchor ? new Date(anchor) : null;
+      if (until) until.setUTCMonth(until.getUTCMonth() + terms.non_circumvention_months);
+      return { dealCode: r.deal_code, lender: r.lender, status: r.status, teaserSentAt: r.teaser_sent_at, ndaSignedAt: r.nda_signed_at, ndaSignedName: r.nda_signed_name, ndaSha256: r.nda_sha256, roomOpens: r.opens, downloads: r.downloads, firstAccess: r.first_access, lastAccess: r.last_access, protectedUntil: until?.toISOString() ?? null };
+    });
+    await writeAudit(tx, actorOf(ctx), { action: "report.non_circumvention", entityType: "borrower", entityId: borrowerOrgId, after: { lenders: entries.length } });
+    return { borrowerOrgId, months: terms.non_circumvention_months, generatedAt: new Date().toISOString(), entries };
+  });
+}
+
+/** Lost leads by reason category (SALES-5). */
+export async function lostReasonsTx(tx: Tx) {
+  return (await tx.execute(sql`select coalesce(rejected_category, 'other') as category, count(*)::int as leads from leads where status = 'rejected' group by 1 order by 2 desc`)).rows as { category: string; leads: number }[];
+}

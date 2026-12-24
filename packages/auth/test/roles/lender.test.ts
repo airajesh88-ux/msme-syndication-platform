@@ -4,10 +4,10 @@
  * admin and credit users, a read-only viewer, and Demo NBFC as the outsider.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import * as core from "@msme/core";
 import { answerQuestion, askQuestion, downloadRoomItem, lenderDealRoom, lenderOpportunities, releaseAnswer, shareInRoom, signNda, submitCommitment } from "@msme/core";
-import { closeDb, dealLenders, dealQuestions, dealViews, devOutbox, documents, getDb, lenders } from "@msme/db";
+import { closeDb, commitments, dealLenders, dealQuestions, dealViews, devOutbox, documents, getDb, lenders } from "@msme/db";
 import { A, ctxFor, demoDeal, gap, newUser, refused, show } from "./_fixtures";
 
 afterAll(() => closeDb());
@@ -75,10 +75,15 @@ describe("Lender: access, the record and fair treatment", () => {
     await refused(submitCommitment(viewer, { dealId, amountRupees: 20_000_000, ratePct: 10.5, tenorMonths: 60, status: "firm" }), "NO_PERMISSION", "READ_ONLY");
   });
 
-  gap("LEN-3", "withdrawing a firm commitment needs a reason, and the borrower is told", async () => {
+  it("withdrawing a firm commitment needs a reason, and the borrower is told", async () => {
     const credit = await ctxFor(A.bankCredit);
     await submitCommitment(credit, { dealId, amountRupees: 20_000_000, ratePct: 10.5, tenorMonths: 60, status: "firm" });
     await refused(submitCommitment(credit, { dealId, amountRupees: 20_000_000, ratePct: 10.5, tenorMonths: 60, status: "withdrawn" }), "REASON_REQUIRED");
+    await submitCommitment(credit, { dealId, amountRupees: 20_000_000, ratePct: 10.5, tenorMonths: 60, status: "withdrawn", withdrawnReason: "Our sector limit for castings is now full (synthetic)" });
+    const [c] = await getDb().select().from(commitments).where(and(eq(commitments.dealId, dealId), eq(commitments.lenderOrgId, bankOrg)));
+    expect(c).toMatchObject({ status: "withdrawn", withdrawnReason: "Our sector limit for castings is now full (synthetic)" });
+    const mail = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.owner)).orderBy(desc(devOutbox.createdAt)).limit(5);
+    expect(show(mail)).toContain("sector limit for castings");
   });
 
   gap("LEN-1", "a borrower's own file downloaded from the room carries the lender's watermark", async () => {
