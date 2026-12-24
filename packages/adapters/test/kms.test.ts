@@ -42,3 +42,24 @@ describe("local KMS key formats", () => {
     expect(() => new LocalKmsAdapter("short")).toThrow();
   });
 });
+
+describe("key rotation", () => {
+  it("reads values under an older key and re-wraps them to the current key without changing the ciphertext", async () => {
+    const { FieldCrypto, LocalKmsAdapter } = await import("../src/kms");
+    const oldKey = new LocalKmsAdapter("old-secret-old-secret-old-secret-1234", "local-v1");
+    const newKey = new LocalKmsAdapter("new-secret-new-secret-new-secret-5678", "local-v2");
+    const before = new FieldCrypto(oldKey, "hash-key");
+    const value = await before.encrypt("ABCDE1234F");
+    const during = new FieldCrypto(newKey, "hash-key", [oldKey]);
+    expect(await during.decrypt(value)).toBe("ABCDE1234F");
+    const moved = await during.rewrap(value);
+    expect(moved.split(".")[1]).toBe("local-v2");
+    expect(moved.split(".")[3]).toBe(value.split(".")[3]);
+    expect(await during.rewrap(moved)).toBe(moved);
+    const after = new FieldCrypto(newKey, "hash-key");
+    expect(await after.decrypt(moved)).toBe("ABCDE1234F");
+    await expect(after.decrypt(value)).rejects.toThrow(/No key "local-v1"/);
+    expect(after.lookupHash("abcde1234f")).toBe(before.lookupHash("ABCDE1234F"));
+    expect(() => new LocalKmsAdapter("new-secret-new-secret-new-secret-5678", "Bad Id")).toThrow();
+  });
+});

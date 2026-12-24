@@ -25,10 +25,12 @@ function gcmDecrypt(key: Buffer, payload: string) {
 }
 
 export class LocalKmsAdapter implements KmsAdapter {
-  readonly keyId = "local-v1";
+  readonly keyId: string;
   private master: Buffer;
   /** Accepts 32 bytes in base64, or any phrase of 32+ characters (stretched with SHA-256). */
-  constructor(secret: string) {
+  constructor(secret: string, keyId = "local-v1") {
+    if (!/^[a-z0-9-]{1,40}$/.test(keyId)) throw new Error("Key id must be lower-case letters, digits and dashes");
+    this.keyId = keyId;
     const raw = /^[A-Za-z0-9+/]{43}=$/.test(secret) ? Buffer.from(secret, "base64") : null;
     if (raw && raw.length === 32) this.master = raw;
     else if (secret.length >= 32) this.master = createHash("sha256").update(`msme-local-kms:${secret}`).digest();
@@ -42,9 +44,35 @@ export class LocalKmsAdapter implements KmsAdapter {
   }
 }
 
-/** Envelope encryption for sensitive fields: a fresh data key per value, wrapped by the KMS key. */
+/**
+ * Envelope encryption for sensitive fields: a fresh data key per value, wrapped by the KMS key.
+ * Older keys can be kept for reading during a key rotation; new values always use the current key,
+ * and rewrap() moves a value to the current key without touching its ciphertext.
+ */
 export class FieldCrypto {
-  constructor(private kms: KmsAdapter, private hashKey: string) {}
+  private older = new Map<string, KmsAdapter>();
+  constructor(private kms: KmsAdapter, private hashKey: string, previous: KmsAdapter[] = []) {
+    for (const k of previous) if (k.keyId !== kms.keyId) this.older.set(k.keyId, k);
+  }
+
+  get currentKeyId() {
+    return this.kms.keyId;
+  }
+
+  private keyFor(keyId: string) {
+    const k = keyId === this.kms.keyId ? this.kms : this.older.get(keyId);
+    if (!k) throw new Error(`No key "${keyId}" is loaded`);
+    return k;
+  }
+
+  /** Re-wraps the value's data key with the current key; the ciphertext stays the same. */
+  async rewrap(value: string): Promise<string> {
+    const [ver, keyId, wrapped, ct] = value.split(".");
+    if (ver !== "v1" || !keyId || !wrapped || !ct) throw new Error("Unsupported ciphertext");
+    if (keyId === this.kms.keyId) return value;
+    const dataKey = await this.keyFor(keyId).unwrapKey(wrapped);
+    return `v1.${this.kms.keyId}.${await this.kms.wrapKey(dataKey)}.${ct}`;
+  }
 
   async encrypt(plain: string): Promise<string> {
     const dataKey = randomBytes(32);
@@ -55,8 +83,8 @@ export class FieldCrypto {
 
   async decrypt(value: string): Promise<string> {
     const [ver, keyId, wrapped, ct] = value.split(".");
-    if (ver !== "v1" || keyId !== this.kms.keyId || !wrapped || !ct) throw new Error("Unsupported ciphertext");
-    const dataKey = await this.kms.unwrapKey(wrapped);
+    if (ver !== "v1" || !keyId || !wrapped || !ct) throw new Error("Unsupported ciphertext");
+    const dataKey = await this.keyFor(keyId).unwrapKey(wrapped);
     return gcmDecrypt(dataKey, ct).toString("utf8");
   }
 

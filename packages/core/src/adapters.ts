@@ -20,12 +20,25 @@ export function setAdapters(a: { email?: EmailAdapter; sms?: MessagingAdapter })
 export const getEmail = () => email;
 export const getSms = () => sms;
 
+/** For tests and the rotation script: forget the cached keys so the environment is read again. */
+export function resetFieldCrypto() {
+  fieldCrypto = null;
+}
+
 export function getFieldCrypto(): FieldCrypto {
   if (!fieldCrypto) {
     const key = process.env.FIELD_ENCRYPTION_KEY;
     if (!key) throw new Error("FIELD_ENCRYPTION_KEY is required");
     const hashKey = process.env.FIELD_HASH_KEY ?? createHmac("sha256", key).update("field-lookup-hash").digest("hex");
-    fieldCrypto = new FieldCrypto(new LocalKmsAdapter(key), hashKey);
+    // During a key rotation: FIELD_ENCRYPTION_KEY_ID names the new key, and FIELD_ENCRYPTION_PREVIOUS_KEYS
+    // lists the old ones as "id=secret" pairs separated by spaces, kept until every value is re-wrapped.
+    const previous = (process.env.FIELD_ENCRYPTION_PREVIOUS_KEYS ?? "").split(/\s+/).filter(Boolean).map((pair) => {
+      const at = pair.indexOf("=");
+      if (at < 1) throw new Error("FIELD_ENCRYPTION_PREVIOUS_KEYS entries look like id=secret");
+      return new LocalKmsAdapter(pair.slice(at + 1), pair.slice(0, at));
+    });
+    if (previous.length && !process.env.FIELD_HASH_KEY) throw new Error("Set FIELD_HASH_KEY before rotating FIELD_ENCRYPTION_KEY, or lookups by PAN and account number stop matching");
+    fieldCrypto = new FieldCrypto(new LocalKmsAdapter(key, process.env.FIELD_ENCRYPTION_KEY_ID ?? "local-v1"), hashKey, previous);
   }
   return fieldCrypto;
 }
