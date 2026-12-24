@@ -137,6 +137,6 @@ test("data layer: the analyst pulls data for an onboarded deal and sees each fig
   await page.getByRole("button", { name: "Read uploaded bank statement" }).click();
   await expect(page.getByTestId("figure-bank.monthly").filter({ hasText: "Uploaded bank statement" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Run cross-checks" }).click();
-  await expect(page.getByRole("row").filter({ hasText: "GST sales and bank credits" }).getByText("Agree")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("row").filter({ hasText: "Account Aggregator data and the uploaded statement" }).getByText("Agree")).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "GST sales and bank credits" }).getByText("Agree", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("row").filter({ hasText: "Account Aggregator data and the uploaded statement" }).getByText("Agree", { exact: true })).toBeVisible();
 });
