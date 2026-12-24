@@ -66,12 +66,12 @@ jobs:
           mkdir -p /tmp/pg16
           for t in pg_dump pg_restore; do printf '#!/bin/sh\nexec docker run --rm --network host -v /tmp:/tmp postgres:16 %s "$@"\n' "$t" > /tmp/pg16/$t; chmod +x /tmp/pg16/$t; done
           PG_BIN=/tmp/pg16 SOURCE_URL=$DATABASE_URL TARGET_URL=postgres://postgres:postgres@localhost:5432/msme_restore scripts/restore-drill.sh
+      - name: Phase 1 gate (10 synthetic deals end to end through every stage, 5 at a time; before the browser tests, which change lender profiles)
+        run: pnpm --filter @msme/auth exec tsx scripts/phase1-deals.ts --deals 10 --parallel 5
       - run: pnpm --filter @msme/web build
       - run: pnpm --filter @msme/web exec playwright install --with-deps chromium
       - name: Playwright (sign-in paths, MFA enrolment, lockout, session expiry, step-up, admin)
         run: pnpm --filter @msme/web test:e2e
-      - name: Phase 1 gate (10 synthetic deals end to end through every stage, 5 at a time)
-        run: pnpm --filter @msme/auth exec tsx scripts/phase1-deals.ts --deals 10 --parallel 5
       - name: Show failure context
         if: failure()
         run: for f in apps/web/test-results/*/error-context.md; do echo "== $f"; head -c 6000 "$f"; done
