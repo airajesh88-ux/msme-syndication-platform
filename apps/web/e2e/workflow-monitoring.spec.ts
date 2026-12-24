@@ -26,7 +26,8 @@ test("the portfolio analyst sees the breach and cannot release its own report; t
 
   await signInFresh(page, "lender.credit@bank.example.test");
   await page.goto("/lender/portfolio");
-  await expect(page.getByText("None released yet.")).toBeVisible();
+  await expect(page.getByText(/CNC machining centre/)).toBeVisible();
+  await expect(page.getByText(/^2026-Q2, released/)).toHaveCount(0);
 
   await signInFresh(page, "head@arranger.example.test");
   await page.goto(`/staff/deals/${id}/monitoring`);
