@@ -83,9 +83,12 @@ describe("Head of Sales: pipeline and partner channel", () => {
     await refused(referLead(p2, { ...base, companyName: name, consent: true } as never), "DUPLICATE");
   });
 
-  gap("SALES-2", "MIS shows pipeline, conversion and fees per relationship manager", async () => {
-    const m = (await misView(await ctxFor(A.head))) as Record<string, unknown>;
-    expect(m.byRm ?? m.byOwner).toBeDefined();
+  it("MIS shows pipeline, conversion and fees per relationship manager", async () => {
+    const m = await misView(await ctxFor(A.head));
+    const rm = m.byRm.find((r) => r.rm === "Ravi RM");
+    expect(rm, JSON.stringify(m.byRm.map((r) => r.rm))).toBeDefined();
+    expect(rm!.deals).toBeGreaterThan(0);
+    expect(rm!.approved).toBeLessThanOrEqual(rm!.deals);
   });
 
   gap("SALES-3", "an RM can set a next-action date on a lead activity and gets a task for it", async () => {

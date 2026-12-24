@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { and, desc, eq, sql } from "drizzle-orm";
 import * as core from "@msme/core";
-import { approvePayout, assignRole, clearException, createDeal, loadPrincipal, myGrievances, raiseGrievance, searchAudit, setUserStatus, transitionDeal, verifyChainNow } from "@msme/core";
+import { approvePayout, assignRole, inspectionPack, clearException, createDeal, loadPrincipal, myGrievances, raiseGrievance, searchAudit, setUserStatus, transitionDeal, verifyChainNow } from "@msme/core";
 import { auditEvents, authUser, closeDb, devOutbox, getDb, memberships, memoDecisions, workflowTransitions, workflowInstances } from "@msme/db";
 import { ROLES } from "@msme/authz";
 import { A, CASTINGS, PLATFORM, ctxFor, demoDeal, gap, newUser, orgId, refused, show, userId } from "./_fixtures";
@@ -82,9 +82,18 @@ describe("Regulator: the record, accountability and fair treatment", () => {
     expect(show(mail)).toMatch(/escalate/i);
   });
 
-  gap("REG-5", "an inspection pack can be produced: a dated, read-only extract of decisions, complaints, exceptions and the audit chain", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.inspectionPack ?? c.regulatoryExtract)).toBe("function");
+  it("an inspection pack can be produced: a dated, read-only extract of decisions, complaints, exceptions and the audit chain", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const from = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const pack = await inspectionPack(await ctxFor(A.auditor), { from, to: today });
+    expect(pack.generatedAt.slice(0, 10)).toBe(today);
+    expect(pack.creditDecisions.length).toBeGreaterThan(0);
+    expect(pack.complaints.length).toBeGreaterThan(0);
+    expect(typeof pack.auditChain.intact).toBe("boolean");
+    await refused(inspectionPack(await ctxFor(A.auditor), { from: "2020-01-01", to: today }), "BAD_DATE");
+    await refused(inspectionPack(await ctxFor(A.rm), { from, to: today }), "NO_PERMISSION");
+    const [ev] = await getDb().select().from(auditEvents).where(eq(auditEvents.action, "inspection_pack.generated")).orderBy(desc(auditEvents.occurredAt)).limit(1);
+    expect(ev).toBeDefined();
   });
 
   gap("REG-6", "the arranger keeps a register of its vendors and data processors and their due diligence", () => {

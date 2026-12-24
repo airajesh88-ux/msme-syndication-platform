@@ -49,6 +49,36 @@ export default async function MisPage() {
             </table>
           )}
         </Card>
+        <Card title={`Expected fees from the open pipeline: ${fmtPaise(m.forecast.totalExpectedFeePaise)}`}>
+          <p className="mb-2 text-sm text-slate-600">Deal amount × {m.forecast.feeBps} basis points arrangement fee × the chance a deal at that stage is disbursed. The chances are placeholders in configuration until set from your own history.</p>
+          <table data-testid="fee-forecast">
+            <thead><tr><th>Stage</th><th>Deals</th><th>Amount</th><th>Chance</th><th>Expected fee</th></tr></thead>
+            <tbody>{m.forecast.byStage.map((f) => <tr key={f.state}><td>{STATE_LABELS[f.state as DealState] ?? f.state}</td><td>{f.deals}</td><td>{fmtPaise(f.amountPaise)}</td><td>{f.likelihoodPct}%</td><td>{fmtPaise(f.expectedFeePaise)}</td></tr>)}</tbody>
+          </table>
+        </Card>
+        <Card title="By channel">
+          <table>
+            <thead><tr><th>Channel</th><th>Leads</th><th>Converted</th><th>Fees invoiced</th></tr></thead>
+            <tbody>{m.byChannel.map((c) => <tr key={c.channel}><td>{c.channel}</td><td>{c.leads}</td><td>{c.converted} ({c.conversionPct}%)</td><td>{fmtPaise(c.feesPaise)}</td></tr>)}</tbody>
+          </table>
+        </Card>
+        <Card title="By relationship manager">
+          <table>
+            <thead><tr><th>Relationship manager</th><th>Deals</th><th>Open pipeline</th><th>Approved</th><th>Disbursed</th><th>Fees invoiced</th></tr></thead>
+            <tbody>{m.byRm.map((r2) => <tr key={r2.rm}><td>{r2.rm}</td><td>{r2.deals}</td><td>{fmtPaise(r2.pipelinePaise)}</td><td>{r2.approved}</td><td>{r2.disbursed}</td><td>{fmtPaise(r2.feesPaise)}</td></tr>)}</tbody>
+          </table>
+        </Card>
+        <Card title="Dependence on each lender">
+          {m.byLender.length === 0 ? <p className="text-sm text-slate-600">No disbursements yet.</p> : (
+            <table>
+              <thead><tr><th>Lender</th><th>Deals</th><th>Placed</th><th>Share of placement</th><th>Share of fees</th></tr></thead>
+              <tbody>{m.byLender.map((l) => <tr key={l.lender}><td>{l.lender}</td><td>{l.deals}</td><td>{fmtPaise(l.placedPaise)}</td><td>{l.sharePct}%</td><td>{fmtPaise(l.feeSharePaise)}</td></tr>)}</tbody>
+            </table>
+          )}
+        </Card>
+        <Card title="Board pack">
+          <p className="text-sm">A dated summary of the pipeline, forecast, fees, lender concentration, channels, risk indicators, exceptions and incidents. <a className="text-blue-700 underline" href="/api/mis/board-pack">Download the board pack</a> (Markdown). Each download is recorded.</p>
+        </Card>
         <Card title="Portfolio quality">
           <p className="text-sm">{m.portfolio.watchlist} on the watchlist, {m.portfolio.breaches} open covenant breach alert(s), {m.portfolio.overdue} overdue quarterly submission(s). Key risk indicators are in the <Link className="text-blue-700 underline" href="/admin/controls">controls hub</Link>.</p>
         </Card>

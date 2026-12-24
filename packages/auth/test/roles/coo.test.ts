@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, desc, eq } from "drizzle-orm";
-import { ageBucket, computeKris, createDeal, defineJob, kriDashboard, runJob } from "@msme/core";
+import { ageBucket, computeKris, createDeal, defineJob, kriDashboard, ragFor, runJob } from "@msme/core";
 import { authUser, closeDb, exceptions, getDb, jobRuns, reconBreaks, reconRuns, slaTimers, tasks, withTenant, SYSTEM_CONTEXT } from "@msme/db";
 import { loadEnv } from "@msme/config";
 import { A, CASTINGS, ctxFor, gap, orgId } from "./_fixtures";
@@ -86,8 +86,16 @@ describe("COO: controls run on time and show in the indicators", () => {
     expect(u).toHaveProperty("managerId");
   });
 
-  gap("COO-3", "the indicators include on-time performance by stage", async () => {
+  it("the indicators include on-time performance by stage, where lower is worse", async () => {
     const kris = await withTenant(SYSTEM_CONTEXT, (tx) => computeKris(tx));
-    expect(kris.map((k) => k.key)).toContain("on_time_pct_by_stage");
+    const k = kris.find((x) => x.key === "on_time_pct_by_stage")!;
+    expect(k).toBeDefined();
+    expect(k.value).toBeGreaterThanOrEqual(0);
+    expect(k.value).toBeLessThanOrEqual(100);
+    const breakdown = (k as { breakdown?: { stage: string; onTimePct: number }[] }).breakdown ?? [];
+    if (breakdown.length) expect(k.value).toBe(Math.min(...breakdown.map((b) => b.onTimePct)));
+    expect(ragFor(70, { amber: 90, red: 75 }, true)).toBe("red");
+    expect(ragFor(80, { amber: 90, red: 75 }, true)).toBe("amber");
+    expect(ragFor(95, { amber: 90, red: 75 }, true)).toBe("green");
   });
 });

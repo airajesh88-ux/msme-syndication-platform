@@ -13,12 +13,14 @@ export const KRI_DEFS = [
   { key: "guard_overrides_30_days", label: "Stage-rule overrides (30 days)", note: "Deals moved on without their stage tasks done" },
   { key: "failed_jobs_7_days", label: "Failed jobs (7 days)", note: "Scheduled jobs that ended in an error" },
   { key: "reconciliation_breaks", label: "Reconciliation breaks", note: "Open breaks from the reconciliations, not yet resolved" },
+  { key: "on_time_pct_by_stage", label: "On time, weakest stage (30 days)", note: "Share of deadlines met at the stage with the lowest share; lower is worse", lowerIsWorse: true },
 ] as const;
 export type KriKey = (typeof KRI_DEFS)[number]["key"];
 type Thresholds = Record<string, { amber: number; red: number }>;
 
-export function ragFor(value: number, t?: { amber: number; red: number }): "green" | "amber" | "red" {
+export function ragFor(value: number, t?: { amber: number; red: number }, lowerIsWorse = false): "green" | "amber" | "red" {
   if (!t) return "green";
+  if (lowerIsWorse) return value <= t.red ? "red" : value <= t.amber ? "amber" : "green";
   if (value >= t.red) return "red";
   if (value >= t.amber) return "amber";
   return "green";
@@ -40,10 +42,30 @@ export async function computeKris(tx: Tx, now = new Date()) {
     guard_overrides_30_days: await one(tx.select({ n: count }).from(workflowTransitions).where(and(sql`${workflowTransitions.overrideReason} is not null`, gte(workflowTransitions.occurredAt, d30)))),
     failed_jobs_7_days: await one(tx.select({ n: count }).from(jobRuns).where(and(eq(jobRuns.status, "failed"), gte(jobRuns.startedAt, d7)))),
     reconciliation_breaks: await one(tx.select({ n: count }).from(reconBreaks).where(eq(reconBreaks.status, "open"))),
+    on_time_pct_by_stage: 100,
   };
+  const byStage = await onTimeByStage(tx, d30);
+  if (byStage.length) values.on_time_pct_by_stage = Math.min(...byStage.map((s) => s.onTimePct));
   const cfg = await getEffectiveConfigTx(tx, "controls.kri_thresholds", now);
-  const thresholds = (cfg?.value ?? CONFIG_ITEMS.find((c) => c.key === "controls.kri_thresholds")!.initial) as Thresholds;
-  return KRI_DEFS.map((d) => ({ ...d, value: values[d.key], thresholds: thresholds[d.key] ?? null, rag: ragFor(values[d.key], thresholds[d.key]) }));
+  // Indicators added after a deployment fall back to their default levels until someone approves new ones.
+  const thresholds = { ...(CONFIG_ITEMS.find((c) => c.key === "controls.kri_thresholds")!.initial as Thresholds), ...((cfg?.value ?? {}) as Thresholds) };
+  return KRI_DEFS.map((d) => {
+    const lower = "lowerIsWorse" in d && d.lowerIsWorse;
+    return { ...d, value: values[d.key], thresholds: thresholds[d.key] ?? null, rag: ragFor(values[d.key], thresholds[d.key], lower), ...(d.key === "on_time_pct_by_stage" ? { breakdown: byStage } : {}) };
+  });
+}
+
+/** Deadlines met against deadlines that came due, by deal stage, for tasks whose deadline fell since `since` (COO-3). */
+export async function onTimeByStage(tx: Tx, since: Date) {
+  const rows = (
+    await tx.execute(sql`select coalesce(t.workflow_state, 'no_stage') as stage,
+        count(*) filter (where s.status = 'met' and s.breach_count = 0)::int as on_time,
+        count(*) filter (where s.breach_count > 0 or s.status = 'breached')::int as late
+      from sla_timers s join tasks t on t.id = s.task_id
+      where s.due_at >= ${since} and (s.status in ('met','breached') or s.breach_count > 0)
+      group by 1 order by 1`)
+  ).rows as { stage: string; on_time: number; late: number }[];
+  return rows.filter((r) => r.on_time + r.late > 0).map((r) => ({ stage: r.stage, onTime: r.on_time, late: r.late, onTimePct: Math.floor((r.on_time * 100) / (r.on_time + r.late)) }));
 }
 
 /** Stores a reading of every KRI; a red reading raises one open exception per indicator. */

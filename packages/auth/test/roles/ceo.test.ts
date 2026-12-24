@@ -4,12 +4,11 @@
  * account and the credit head's MIS, the two closest seats.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import * as core from "@msme/core";
-import { createDeal, kriDashboard, misView, proposeConfigChange } from "@msme/core";
-import { closeDb, getDb, invoices, memoDecisions } from "@msme/db";
+import { and, eq } from "drizzle-orm";
+import { boardPack, createDeal, kriDashboard, misView, proposeConfigChange } from "@msme/core";
+import { auditEvents, closeDb, getDb, invoices, memoDecisions } from "@msme/db";
 import { ROLES, seededPermissionsFor } from "@msme/authz";
-import { A, CASTINGS, ctxFor, demoDeal, gap, orgId, refused } from "./_fixtures";
+import { A, CASTINGS, PLATFORM, ctxFor, demoDeal, newUser, orgId, refused } from "./_fixtures";
 
 afterAll(() => closeDb());
 
@@ -65,22 +64,40 @@ describe("CEO: the business at a glance", () => {
     expect(perms).not.toContain("audit.read");
   });
 
-  gap("CEO-1", "MIS gives an expected-fee forecast for the pipeline (amount × fee rate × stage likelihood)", async () => {
-    const m = (await misView(await ctxFor(A.head))) as Record<string, unknown>;
-    expect(m.forecast ?? m.expectedFees).toBeDefined();
+  it("MIS gives an expected-fee forecast for the pipeline (amount × fee rate × stage likelihood), in whole paise", async () => {
+    const m = await misView(await ctxFor(A.head));
+    expect(m.forecast.feeBps).toBeGreaterThan(0);
+    for (const s of m.forecast.byStage) expect(s.expectedFeePaise).toBe((s.amountPaise * BigInt(m.forecast.feeBps) * BigInt(s.likelihoodPct)) / 1_000_000n);
+    expect(m.forecast.totalExpectedFeePaise).toBe(m.forecast.byStage.reduce((t, s) => t + s.expectedFeePaise, 0n));
+    // Disbursed and closed deals are no longer pipeline.
+    expect(m.forecast.byStage.map((s) => s.state)).not.toContain("monitoring");
   });
 
-  gap("CEO-3", "MIS splits leads, conversion and fees by channel (direct, each referral partner)", async () => {
-    const m = (await misView(await ctxFor(A.head))) as Record<string, unknown>;
-    expect(m.byChannel ?? m.channels).toBeDefined();
+  it("MIS splits leads, conversion and fees by channel (direct, each referral partner)", async () => {
+    const m = await misView(await ctxFor(A.head));
+    const direct = m.byChannel.find((c) => c.channel === "Direct");
+    expect(direct).toBeDefined();
+    // Every lead is counted once, under direct or the partner that referred it.
+    expect(m.byChannel.reduce((t, c) => t + c.leads, 0)).toBe(m.leads.total);
+    for (const c of m.byChannel) expect(c.converted).toBeLessThanOrEqual(c.leads);
   });
 
-  gap("CEO-4", "MIS shows how much of the fee and placement depends on each lender", async () => {
-    const m = (await misView(await ctxFor(A.head))) as Record<string, unknown>;
-    expect(m.byLender ?? m.lenderConcentration).toBeDefined();
+  it("MIS shows how much of the fee and placement depends on each lender", async () => {
+    const m = await misView(await ctxFor(A.head));
+    expect(m.byLender.length).toBeGreaterThan(0);
+    expect(m.byLender.every((l) => l.placedPaise > 0n)).toBe(true);
+    const share = m.byLender.reduce((t, l) => t + l.sharePct, 0);
+    expect(share).toBeGreaterThan(95);
+    expect(share).toBeLessThanOrEqual(100);
   });
 
-  gap("CEO-2", "a dated board pack can be produced (pipeline, fees, portfolio, KRIs, exceptions, incidents)", () => {
-    expect(typeof (core as Record<string, unknown>).boardPack).toBe("function");
+  it("a dated board pack can be produced (pipeline, fees, portfolio, KRIs, exceptions, incidents), and the download is recorded", async () => {
+    const exec = await newUser(await orgId(PLATFORM), "executive", "Board Pack CEO");
+    const p = await boardPack(exec);
+    expect(p.markdown).toMatch(new RegExp(`# Board pack, ${new Date().toISOString().slice(0, 10)}`));
+    for (const h of ["## Pipeline", "## Expected fees", "## Lender concentration", "## Key risk indicators", "## Open exceptions", "## Incidents"]) expect(p.markdown).toContain(h);
+    const [ev] = await getDb().select().from(auditEvents).where(and(eq(auditEvents.action, "mis.board_pack_generated"), eq(auditEvents.actorUserId, exec.principal.userId)));
+    expect(ev).toBeDefined();
+    await refused(boardPack(await ctxFor(A.rm)), "NO_PERMISSION");
   });
 });

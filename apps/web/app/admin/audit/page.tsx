@@ -24,6 +24,16 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <a className={btnSecondaryCls} href={`/api/admin/audit-export?${qs}`}>Export CSV (needs second factor)</a>
         )}
       </div>
+      {can(s.principal, "audit.read") && (
+        <Card title="Inspection pack">
+          <p className="mb-2 text-sm text-slate-600">A dated, read-only extract for a regulator or outside auditor: credit decisions, complaints, exceptions, how often staff opened borrower data, and a fresh check of the audit chain. Up to a year at a time; each pack is recorded.</p>
+          <form action="/api/compliance/inspection-pack" method="get" className="flex flex-wrap items-end gap-2">
+            <Field label="From"><input type="date" name="from" required className={inputCls} /></Field>
+            <Field label="To"><input type="date" name="to" required className={inputCls} /></Field>
+            <button type="submit" className={btnSecondaryCls}>Download inspection pack</button>
+          </form>
+        </Card>
+      )}
       <Card title="Search">
         <form className="grid gap-3 md:grid-cols-3">
           <Field label="Action starts with"><input name="action" defaultValue={sp.action} placeholder="auth.sign_in" className={inputCls} /></Field>

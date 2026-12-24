@@ -46,10 +46,15 @@ export const CONFIG_SCHEMAS = {
       default_escalation_role: z.enum(ALL_ROLES as [string, ...string[]]),
     })
     .strict(),
-  kri_thresholds: z.record(
-    z.string(),
-    z.object({ amber: z.number().int().min(0), red: z.number().int().min(0) }).strict().refine((t) => t.red >= t.amber, "red must be at least amber"),
-  ),
+  kri_thresholds: z
+    .record(z.string(), z.object({ amber: z.number().int().min(0), red: z.number().int().min(0) }).strict())
+    .superRefine((all, ctx) => {
+      // For an indicator where lower is worse (a percentage on time), red sits below amber.
+      for (const [key, t] of Object.entries(all)) {
+        const lowerIsWorse = key.startsWith("on_time_");
+        if (lowerIsWorse ? t.red > t.amber : t.red < t.amber) ctx.addIssue({ code: "custom", path: [key], message: lowerIsWorse ? "red must be at most amber" : "red must be at least amber" });
+      }
+    }),
   qualification_checklist: z
     .object({
       min_amount_paise: paise,
@@ -147,6 +152,7 @@ export const CONFIG_SCHEMAS = {
       data_request_days: z.number().int().min(1).max(90),
     })
     .strict(),
+  stage_likelihood: z.record(z.string().regex(/^[a-z_]+$/), z.number().int().min(0).max(100)),
   platform_terms: z.object({ version: z.string().min(3).max(40), title: z.string().min(3).max(120), body: z.string().min(20).max(20000) }).strict(),
   grievance_officer: z.object({ name: z.string().min(3).max(120), email: z.string().email(), escalation: z.string().min(10).max(1000) }).strict(),
 } as const;
@@ -239,6 +245,7 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
       guard_overrides_30_days: { amber: 2, red: 5 },
       failed_jobs_7_days: { amber: 1, red: 3 },
       reconciliation_breaks: { amber: 1, red: 3 },
+      on_time_pct_by_stage: { amber: 90, red: 75 },
     },
   },
   {
@@ -433,6 +440,13 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     category: "Monitoring and compliance",
     schemaName: "data_retention",
     initial: { rejected_lead_contact_months: 24, closed_deal_record_years: 8, data_request_days: 30 },
+  },
+  {
+    key: "mis.stage_likelihood",
+    description: "The chance, in whole percent, that a deal at each stage reaches disbursement; used for the expected-fee forecast. Placeholders until the business sets them from its own history.",
+    category: "Management information",
+    schemaName: "stage_likelihood",
+    initial: { lead: 5, qualified: 10, mandated: 20, onboarding: 25, analysis: 30, diligence: 35, memo_draft: 40, in_approval: 50, approved: 60, outreach: 65, lender_review: 70, term_sheet_signed: 85, closing: 95 },
   },
   {
     key: "platform.terms",
