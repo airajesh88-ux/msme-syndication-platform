@@ -10,7 +10,23 @@
  *
  *   BASE_URL=https://msme-syndication-platform.vercel.app SEED_PASSWORD=... tsx scripts/live-role-check.ts
  */
-import { BASE, Client, totp } from "./lib/http-client";
+import { BASE, Client as BaseClient, totp } from "./lib/http-client";
+
+// The live app allows about 100 requests a minute from one address, and 10 sign-ins. A run from
+// GitHub comes from one address, so pace every request and wait out a refusal instead of failing.
+let lastAt = 0;
+class Client extends BaseClient {
+  override async req(path: string, init: { method?: string; body?: unknown } = {}) {
+    for (let attempt = 0; ; attempt++) {
+      const wait = lastAt + 800 - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      lastAt = Date.now();
+      const r = await super.req(path, init);
+      if (r.status !== 429 || attempt >= 3) return r;
+      await new Promise((res) => setTimeout(res, 65_000));
+    }
+  }
+}
 
 const PW = process.env.SEED_PASSWORD;
 if (!PW) {
@@ -127,6 +143,10 @@ async function main() {
     const home = await c.req("/");
     const first = outcome(home);
     const homeTo = first.kind === "redirect" ? first.to : "/";
+    if (/sign-in\/verify/.test(homeTo)) {
+      report.push(`SKIP ${a.role} (${a.email}): already has an authenticator set up, so the run cannot sign in`);
+      continue;
+    }
     if (/security\/setup/.test(homeTo) || /security\/setup/.test(home.text)) {
       const en = await c.req("/api/auth/two-factor/enable", { body: { password: PW } });
       const uri = en.status === 200 ? (JSON.parse(en.text).totpURI as string) : "";
