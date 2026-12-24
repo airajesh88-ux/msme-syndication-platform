@@ -53,3 +53,7 @@ without one. Borrower users can also ask for an emailed one-time code.
     verified signatory). As lender.admin@bank, open Requirement profile and propose a change; as
     structuring@arranger, open Lenders, Demo Bank Ltd, and approve or send it back. A lender sees
     no deal until its agreement is signed and a deal is shared with it.
+12. Data layer: as analyst@arranger, open deal DL-1001, then Data and cross-checks. Run all pulls,
+    read the uploaded bank statement, key in the audited revenue, and run the cross-checks. Each
+    figure shows its source. A source that fails becomes a task for the analyst (try a borrower
+    whose GSTIN starts with 99 to see it).

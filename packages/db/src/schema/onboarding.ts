@@ -113,6 +113,8 @@ export const dataPulls = pgTable(
     adapter: text("adapter").notNull(),
     status: text("status").notNull(), // succeeded | failed
     result: jsonb("result"),
+    attempts: integer("attempts").notNull().default(1),
+    error: text("error"),
     requestedBy: uuid("requested_by"),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   },

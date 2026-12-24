@@ -28,6 +28,10 @@ SPEC section 14 lists six decisions needed before a real launch. None blocks M0 
 - **Lender agreement terms are placeholders**: 0.50% fee from lenders where their policy allows it, 24 months' non-circumvention, both in Configuration. The real agreement needs a lawyer.
 - **Deal room grants exist from M6** so the "no signed agreement, no deals" rule is enforced now; the NDA, teaser and grant screens arrive in M10.
 - **Lender profile checkers** are the structuring lead and risk and compliance. Change this in the role matrix if a different checker is wanted.
+- **Bank statement reading uses CSV files.** Reading PDF statements with AI extraction needs an Anthropic API key, which is a paid account the owner would set up; until then a PDF statement creates a task for an analyst to key in the monthly totals.
+- **MCA and litigation searches run under the borrower's identity-check consent.** Counsel should confirm whether public-record searches need a consent of their own.
+- **The Account Aggregator is a test version** until the route is chosen (decision 2).
+- **Cross-check tolerances are placeholders** (bank credits 75% to 143% of GST sales, statements within 5%, audited revenue within 2% of filings), in Configuration under Data.
 - **Lender loops and re-matching wait for the deal room (M10).** In M3, lender and agency tasks are added to a deal by staff; lender drop-out ends the deal as "Dropped by lenders" rather than re-matching.
 - **Sentry and OpenTelemetry are optional** until accounts exist; errors go to structured JSON logs.
 - **Mobile one-time codes** need a DLT-registered SMS provider, so borrowers use email codes in the PoC. Mobile numbers will be stored encrypted (FieldCrypto is in place).

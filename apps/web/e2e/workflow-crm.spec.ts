@@ -125,3 +125,18 @@ test("onboarding: the borrower uploads a checklist document, the analyst accepts
   await page.getByRole("button", { name: "Move to Analysis" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Onboarding is not finished" })).toBeVisible({ timeout: 15_000 });
 });
+
+test("data layer: the analyst pulls data for an onboarded deal and sees each figure's source and the cross-checks", async ({ page }) => {
+  await signInFresh(page, "analyst@arranger.example.test");
+  await page.goto("/staff/deals");
+  await page.getByRole("link", { name: /DL-1001/ }).first().click();
+  await page.getByRole("link", { name: "Data and cross-checks" }).click();
+  await page.getByRole("button", { name: "Run all pulls" }).click();
+  await expect(page.getByTestId("figure-gst.monthly_turnover")).toContainText("GST network", { timeout: 20_000 });
+  await expect(page.getByTestId("figure-litigation.cases")).toContainText("Litigation search");
+  await page.getByRole("button", { name: "Read uploaded bank statement" }).click();
+  await expect(page.getByTestId("figure-bank.monthly").filter({ hasText: "Uploaded bank statement" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Run cross-checks" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "GST sales and bank credits" }).getByText("Agree")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("row").filter({ hasText: "Account Aggregator data and the uploaded statement" }).getByText("Agree")).toBeVisible();
+});

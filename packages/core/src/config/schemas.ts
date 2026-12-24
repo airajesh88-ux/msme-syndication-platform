@@ -74,6 +74,21 @@ export const CONFIG_SCHEMAS = {
     })
     .strict(),
   lender_profile_template: lenderProfileSchema,
+  data_retry: z
+    .object({
+      attempts: z.number().int().min(1).max(5),
+      backoff_ms: z.number().int().min(0).max(10_000),
+      breaker_threshold: z.number().int().min(1).max(20),
+      breaker_minutes: z.number().int().min(1).max(1440),
+    })
+    .strict(),
+  cross_check_tolerances: z
+    .object({
+      gst_vs_bank_pct: z.number().min(0).max(100),
+      aa_vs_upload_pct: z.number().min(0).max(100),
+      audited_vs_mca_pct: z.number().min(0).max(100),
+    })
+    .strict(),
   consent_validity: z.record(z.string(), z.number().int().min(1).max(3650)),
   document_checklists: z.record(
     z.string(),
@@ -220,6 +235,20 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     category: "Lenders",
     schemaName: "lender_profile_template",
     initial: PROFILE_TEMPLATE,
+  },
+  {
+    key: "data.retry",
+    description: "Outside data sources: tries per pull, wait between tries, and how many failures in a row pause a source and for how long",
+    category: "Data",
+    schemaName: "data_retry",
+    initial: { attempts: 3, backoff_ms: 250, breaker_threshold: 3, breaker_minutes: 15 },
+  },
+  {
+    key: "data.cross_check_tolerances",
+    description: "How far sources may differ before a cross-check raises an exception (percent)",
+    category: "Data",
+    schemaName: "cross_check_tolerances",
+    initial: { gst_vs_bank_pct: 25, aa_vs_upload_pct: 5, audited_vs_mca_pct: 2 },
   },
   {
     key: "consent.validity_days",

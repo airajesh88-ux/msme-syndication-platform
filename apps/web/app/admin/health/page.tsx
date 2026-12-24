@@ -17,7 +17,7 @@ export default async function HealthPage() {
           <p className="text-sm"><Badge tone="green">Connected</Badge> server time {h.database.now}</p>
         </Card>
         <Card title="Integrations">
-          <ul className="text-sm">{h.integrations.map((i) => <li key={i.name}>{i.name}: {i.adapter} <Badge tone="green">{i.status}</Badge></li>)}</ul>
+          <ul className="text-sm">{h.integrations.map((i) => <li key={i.name}>{i.name}: {i.adapter} <Badge tone={i.status === "ok" ? "green" : "red"}>{i.status}</Badge></li>)}</ul>
         </Card>
       </div>
       <Card title="Jobs">

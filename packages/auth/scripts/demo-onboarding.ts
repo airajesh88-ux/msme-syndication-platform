@@ -4,6 +4,7 @@
  * Used by the seed (sample deals) and by tests. Synthetic data only.
  */
 import { eq } from "drizzle-orm";
+import { syntheticStatementCsv } from "@msme/adapters";
 import {
   checklistStatusTx,
   giveConsent,
@@ -58,7 +59,9 @@ export async function completeDemoOnboarding(dealId: string, borrowerOrgName: st
   if (!company.profile) await saveCompanyProfile(admin, { legalName: b.legalName, constitution: "Private limited company", pan: b.pan, gstin: b.gstin });
   const [existing] = await getDb().select().from(persons).where(eq(persons.email, b.person.email));
   if (!existing) await savePerson(admin, { fullName: b.person.name, email: b.person.email, pan: b.person.pan, isPromoter: true, isDirector: true });
-  if (!company.consents.some((c) => c.purpose === "kyc_verification" && c.status === "active")) await giveConsent(admin, { purpose: "kyc_verification", confirm: true });
+  for (const purpose of ["kyc_verification", "gst_pull", "bank_statement_analysis"] as const) {
+    if (!company.consents.some((c) => c.purpose === purpose && c.status === "active")) await giveConsent(admin, { purpose, confirm: true });
+  }
   const orgId = admin.principal.activeOrgId;
   await runCompanyKyc(analyst, orgId, dealId);
   for (const p of await getDb().select().from(persons).where(eq(persons.orgId, orgId))) {
@@ -68,7 +71,14 @@ export async function completeDemoOnboarding(dealId: string, borrowerOrgName: st
   const status = await withTenant(SYSTEM_CONTEXT, (tx) => checklistStatusTx(tx, deal!.id));
   for (const row of status.rows.filter((r) => !r.done)) {
     if (!row.doc || row.doc.reviewStatus === "rejected" || !row.current) {
-      await uploadDocument(uploader, { dealId, requirementKey: row.item.key, filename: `${row.item.key}.pdf`, contentType: "application/pdf", bytes: syntheticPdf(row.item.title) });
+      const csv = row.item.key === "bank_statements";
+      await uploadDocument(uploader, {
+        dealId,
+        requirementKey: row.item.key,
+        filename: csv ? "bank_statements.csv" : `${row.item.key}.pdf`,
+        contentType: csv ? "text/csv" : "application/pdf",
+        bytes: csv ? Buffer.from(syntheticStatementCsv(b.gstin)) : syntheticPdf(row.item.title),
+      });
     }
     const after = await withTenant(SYSTEM_CONTEXT, (tx) => checklistStatusTx(tx, deal!.id));
     const doc = after.rows.find((r) => r.item.key === row.item.key)!.doc!;

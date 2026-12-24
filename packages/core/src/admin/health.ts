@@ -1,6 +1,6 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { writeAudit } from "@msme/audit";
-import { exceptions, jobRuns } from "@msme/db";
+import { adapterHealth, exceptions, jobRuns } from "@msme/db";
 import { JOBS, runJob } from "../jobs/runner";
 import { act, actorOf, DomainError, type RequestContext } from "../context";
 
@@ -9,6 +9,9 @@ export async function systemHealth(ctx: RequestContext) {
     const runs = await tx.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(100);
     const openExceptions = await tx.select().from(exceptions).where(eq(exceptions.status, "open")).orderBy(desc(exceptions.raisedAt)).limit(50);
     const db = await tx.execute<{ now: string }>(sql`select now()::text as now`);
+    const sources = await tx.select().from(adapterHealth);
+    const paused = new Map(sources.filter((x) => x.state === "open").map((x) => [x.adapter, x]));
+    const dataSources = ["mock-kyc", "mock-gst", "mock-mca", "mock-litigation", "mock-account-aggregator", "mock-bureau"].map((a) => ({ name: `Data: ${a.replace("mock-", "")}`, adapter: `${a} (test data)`, status: paused.has(a) ? `paused: ${paused.get(a)!.lastError ?? "failures"}` : "ok" }));
     return {
       jobs: Object.entries(JOBS).map(([name, j]) => ({ name, description: j.description, last: runs.find((r) => r.job === name) ?? null })),
       runs,
@@ -19,6 +22,7 @@ export async function systemHealth(ctx: RequestContext) {
         { name: "Email", adapter: "outbox (mock)", status: "ok" },
         { name: "SMS", adapter: "outbox (mock)", status: "ok" },
         { name: "KMS", adapter: "local key", status: "ok" },
+        ...dataSources,
       ],
     };
   });
