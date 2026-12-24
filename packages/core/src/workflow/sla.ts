@@ -1,6 +1,7 @@
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, isNotNull, lt } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { writeAudit } from "@msme/audit";
-import { slaTimers, tasks } from "@msme/db";
+import { authUser, devOutbox, memberships, slaTimers, tasks, type Tx } from "@msme/db";
 import { notifyRole, raiseException, recordControlRun } from "../controls/exceptions";
 import { defineJob } from "../jobs/runner";
 import { workflowConfig } from "./config";
@@ -44,6 +45,12 @@ defineJob("workflow.sla_check", "Escalate missed task deadlines; raise an except
         after: { dealRef: task.dealRef, title: task.title, missedDueAt: timer.dueAt, escalatedToRole: role, newDueAt: newDue },
       });
       await notifyRole(tx, role, `Overdue task escalated to you: ${task.title}`, `The task "${task.title}"${task.dealRef ? ` on deal ${task.dealRef}` : ""} missed its deadline. It now needs to be done by ${newDue.toISOString()}, or it becomes a control exception. Open your task inbox to see it.`);
+      // The owner's named manager hears too, not only the escalation role (role review COO-2).
+      const manager = task.assigneeUserId ? await managerOf(tx, task.assigneeUserId, task.orgId) : null;
+      if (manager) {
+        await tx.insert(devOutbox).values({ channel: "email", recipient: manager.email.toLowerCase(), subject: `A task owned by ${manager.ownerName} missed its deadline`, body: `The task "${task.title}"${task.dealRef ? ` on deal ${task.dealRef}` : ""}, owned by ${manager.ownerName}, missed its deadline and was escalated to ${role.replace(/_/g, " ")}. It is now due by ${newDue.toISOString()}.` });
+        await writeAudit(tx, SYSTEM, { action: "sla.manager_told", entityType: "task", entityId: task.id, after: { managerUserId: manager.id } });
+      }
       escalated++;
     } else {
       const { exception } = await raiseException(tx, SYSTEM, {
@@ -69,3 +76,16 @@ defineJob("workflow.sla_check", "Escalate missed task deadlines; raise an except
   });
   return { checked: due.length, escalated, exceptionsRaised, closed };
 });
+
+/** The active, named manager of a person in one organisation, if any. */
+async function managerOf(tx: Tx, userId: string, orgId: string) {
+  const owner = alias(authUser, "owner");
+  const [row] = await tx
+    .select({ id: authUser.id, email: authUser.email, status: authUser.status, ownerName: owner.name })
+    .from(memberships)
+    .innerJoin(authUser, eq(authUser.id, memberships.managerUserId))
+    .innerJoin(owner, eq(owner.id, memberships.userId))
+    .where(and(eq(memberships.userId, userId), eq(memberships.orgId, orgId), eq(memberships.status, "active"), isNotNull(memberships.managerUserId)))
+    .limit(1);
+  return row && row.status === "active" ? row : null;
+}

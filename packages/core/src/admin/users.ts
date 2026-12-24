@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import { getEmail } from "../adapters";
 import { createChangeRequestTx, registerChangeType } from "../change-requests";
-import { act, actorOf, DomainError, type RequestContext } from "../context";
+import { act, actorOf, DomainError, read, type RequestContext } from "../context";
 
 export const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 
@@ -315,7 +315,7 @@ export async function getUserDetail(ctx: RequestContext, userId: string) {
     const [user] = await tx.select({ id: authUser.id, name: authUser.name, email: authUser.email, status: authUser.status, twoFactorEnabled: authUser.twoFactorEnabled, lockedUntil: authUser.lockedUntil, failedSignInCount: authUser.failedSignInCount, createdAt: authUser.createdAt }).from(authUser).where(eq(authUser.id, userId));
     if (!user) throw new DomainError("NOT_FOUND", "User not found");
     const ms = await tx
-      .select({ id: memberships.id, roleKey: memberships.roleKey, orgId: memberships.orgId, orgName: organizations.name, orgType: organizations.type, status: memberships.status, limit: memberships.approvalLimitPaise, createdAt: memberships.createdAt })
+      .select({ id: memberships.id, roleKey: memberships.roleKey, orgId: memberships.orgId, orgName: organizations.name, orgType: organizations.type, status: memberships.status, limit: memberships.approvalLimitPaise, managerUserId: memberships.managerUserId, createdAt: memberships.createdAt })
       .from(memberships)
       .innerJoin(organizations, eq(organizations.id, memberships.orgId))
       .where(eq(memberships.userId, userId))
@@ -358,4 +358,31 @@ export async function listInviteTargets(ctx: RequestContext) {
     .filter(([k, r]) => k !== "super_admin" && types.has(r.orgType))
     .map(([key, r]) => ({ key, name: r.name, orgType: r.orgType, privileged: r.privileged }));
   return { orgs, roles };
+}
+
+const managerSchema = z.object({ userId: z.string().uuid(), orgId: z.string().uuid(), managerUserId: z.string().uuid().nullable() });
+
+/** Names a person's manager in one organisation (role review COO-2). The manager must be active there; no loops. */
+export async function setManager(ctx: RequestContext, raw: z.input<typeof managerSchema>) {
+  const input = managerSchema.parse(raw);
+  if (input.managerUserId === input.userId) throw new DomainError("INVALID", "A person cannot be their own manager");
+  return act(ctx, "user.role.assign", { targetUserId: input.userId }, async (tx) => {
+    const mine = await tx.select().from(memberships).where(and(eq(memberships.userId, input.userId), eq(memberships.orgId, input.orgId), eq(memberships.status, "active")));
+    if (!mine.length) throw new DomainError("NOT_FOUND", "This person has no active role in that organisation");
+    if (input.managerUserId) {
+      const theirs = await tx.select().from(memberships).where(and(eq(memberships.userId, input.managerUserId), eq(memberships.orgId, input.orgId), eq(memberships.status, "active")));
+      if (!theirs.length) throw new DomainError("WRONG_ORG", "The manager must have an active role in the same organisation");
+      if (theirs.some((m) => m.managerUserId === input.userId)) throw new DomainError("INVALID", "That would make each the other's manager");
+    }
+    await tx.update(memberships).set({ managerUserId: input.managerUserId, updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(and(eq(memberships.userId, input.userId), eq(memberships.orgId, input.orgId), eq(memberships.status, "active")));
+    await writeAudit(tx, actorOf(ctx), { action: "membership.manager_set", entityType: "user", entityId: input.userId, before: { managerUserId: mine[0]!.managerUserId }, after: { orgId: input.orgId, managerUserId: input.managerUserId } });
+    return { ok: true };
+  });
+}
+
+/** Active people in one organisation, for picking a manager. */
+export async function orgPeople(ctx: RequestContext, orgId: string) {
+  return read(ctx, "user.view", (tx) =>
+    tx.selectDistinct({ id: authUser.id, name: authUser.name, email: authUser.email }).from(memberships).innerJoin(authUser, eq(authUser.id, memberships.userId)).where(and(eq(memberships.orgId, orgId), eq(memberships.status, "active"), eq(authUser.status, "active"))).orderBy(authUser.name),
+  );
 }

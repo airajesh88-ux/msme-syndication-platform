@@ -4,6 +4,7 @@ import {
   addAllowlistEntry,
   approveChangeRequest,
   assignRole,
+  setManager,
   cancelChangeRequest,
   createOrg,
   forceSignOut,
@@ -158,4 +159,8 @@ export async function runJobAction(_: unknown, fd: FormData) {
 
 export async function retryJobAction(_: unknown, fd: FormData) {
   return runAction((ctx) => retryJob(ctx, str(fd, "runId")), "Job retried").then(done("/admin/health"));
+}
+
+export async function managerAction(_: unknown, fd: FormData) {
+  return runAction((ctx) => setManager(ctx, { userId: str(fd, "userId"), orgId: str(fd, "orgId"), managerUserId: str(fd, "managerUserId") || null }), "Manager saved").then(done(`/admin/users/${str(fd, "userId")}`));
 }

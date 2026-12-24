@@ -5,10 +5,10 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, desc, eq } from "drizzle-orm";
-import { ageBucket, computeKris, createDeal, defineJob, kriDashboard, ragFor, runJob } from "@msme/core";
-import { authUser, closeDb, exceptions, getDb, jobRuns, reconBreaks, reconRuns, slaTimers, tasks, withTenant, SYSTEM_CONTEXT } from "@msme/db";
+import { ageBucket, computeKris, createDeal, defineJob, kriDashboard, ragFor, runJob, setManager } from "@msme/core";
+import { SYSTEM_CONTEXT, authUser, closeDb, devOutbox, exceptions, getDb, jobRuns, reconBreaks, reconRuns, slaTimers, tasks, withTenant } from "@msme/db";
 import { loadEnv } from "@msme/config";
-import { A, CASTINGS, ctxFor, gap, orgId } from "./_fixtures";
+import { A, CASTINGS, PLATFORM, ctxFor, gap, newUser, orgId } from "./_fixtures";
 
 afterAll(() => closeDb());
 
@@ -81,9 +81,23 @@ describe("COO: controls run on time and show in the indicators", () => {
     expect(() => loadEnv({ ...env, APP_ENV: "production-poc" })).toThrow(/CRON_SECRET/);
   });
 
-  gap("COO-2", "a missed deadline escalates to the owner's named manager, not only to a role", async () => {
-    const [u] = await getDb().select().from(authUser).limit(1);
-    expect(u).toHaveProperty("managerId");
+  it("a missed deadline escalates to the owner's named manager, not only to a role", async () => {
+    const db = getDb();
+    const platform = await orgId(PLATFORM);
+    const owner = await newUser(platform, "relationship_manager", "Late Owner");
+    const boss = await newUser(platform, "sales_head", "Named Manager");
+    const admin = await ctxFor(A.admin);
+    await expect(setManager(admin, { userId: owner.principal.userId, orgId: platform, managerUserId: owner.principal.userId })).rejects.toMatchObject({ code: "INVALID" });
+    await setManager(admin, { userId: owner.principal.userId, orgId: platform, managerUserId: boss.principal.userId });
+    await expect(setManager(admin, { userId: boss.principal.userId, orgId: platform, managerUserId: owner.principal.userId })).rejects.toMatchObject({ code: "INVALID" });
+    const d = await createDeal(await ctxFor(A.rm), { name: "COO manager escalation (synthetic)", borrowerOrgId: await orgId(CASTINGS), amountRupees: 20_000_000, loanType: "Term loan" });
+    const [t] = await db.select().from(tasks).where(and(eq(tasks.dealId, d.id), eq(tasks.status, "open")));
+    await db.update(tasks).set({ assigneeUserId: owner.principal.userId }).where(eq(tasks.id, t!.id));
+    await db.update(slaTimers).set({ dueAt: new Date(Date.now() - 60_000) }).where(eq(slaTimers.taskId, t!.id));
+    await runJob("workflow.sla_check");
+    const [bossUser] = await db.select().from(authUser).where(eq(authUser.id, boss.principal.userId));
+    const mail = await db.select().from(devOutbox).where(eq(devOutbox.recipient, bossUser!.email.toLowerCase()));
+    expect(mail.some((m) => (m.body ?? "").includes(t!.title) && (m.subject ?? "").includes("Late Owner"))).toBe(true);
   });
 
   it("the indicators include on-time performance by stage, where lower is worse", async () => {

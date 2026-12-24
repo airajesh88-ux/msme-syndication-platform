@@ -93,6 +93,8 @@ export const memberships = pgTable(
     changeRequestId: uuid("change_request_id"),
     /** Time-limited access (for example an inspector): the membership stops counting after this moment. */
     expiresAt: timestamp("expires_at", { withTimezone: true }),
+    /** The person's named manager in this organisation; a missed deadline is escalated to them too (role review COO-2). */
+    managerUserId: uuid("manager_user_id"),
     ...auditColumns(),
   },
   (t) => [

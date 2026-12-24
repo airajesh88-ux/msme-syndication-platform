@@ -1,9 +1,9 @@
 import { ROLES, hasPermissionInActiveOrg } from "@msme/authz";
-import { getUserDetail, listOrgs } from "@msme/core";
+import { getUserDetail, listOrgs, orgPeople } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnDangerCls, btnSecondaryCls, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
 import { requireSection } from "@/lib/admin-sections";
-import { assignRoleAction, forceSignOutAction, resetMfaAction, revokeRoleAction, userStatusAction } from "../../actions";
+import { assignRoleAction, forceSignOutAction, managerAction, resetMfaAction, revokeRoleAction, userStatusAction } from "../../actions";
 
 export default async function UserDetail({ params }: { params: Promise<{ id: string }> }) {
   const s = await requireSection("users");
@@ -12,11 +12,25 @@ export default async function UserDetail({ params }: { params: Promise<{ id: str
   const self = user.id === s.user.id;
   const may = (perm: Parameters<typeof hasPermissionInActiveOrg>[1]) => !self && hasPermissionInActiveOrg(s.principal, perm);
   const anyControl = may("user.force_signout") || may("user.deactivate") || may("user.mfa.reset");
+  const activeOrgs = [...new Map(memberships.filter((m) => m.status === "active").map((m) => [m.orgId, m])).values()];
+  const people = may("user.role.assign") ? await Promise.all(activeOrgs.map(async (m) => ({ orgId: m.orgId, orgName: m.orgName, managerUserId: m.managerUserId, people: (await orgPeople(s.ctx, m.orgId)).filter((p) => p.id !== user.id) }))) : [];
   return (
     <>
       <h1>{user.name}</h1>
       <p className="text-sm text-slate-600">{user.email} · created {fmtDate(user.createdAt)} · {user.status === "active" ? <Badge tone="green">Active</Badge> : <Badge tone="red">Deactivated</Badge>} {user.twoFactorEnabled && <Badge tone="green">Authenticator app</Badge>}</p>
       {self && <p className="text-sm text-amber-800">You cannot change your own roles, status or second factor.</p>}
+      {people.length > 0 && (
+        <Card title="Manager">
+          <p className="mb-2 text-sm text-slate-600">When this person misses a task deadline, their named manager is told as well as the escalation role.</p>
+          {people.map((o) => (
+            <ActionForm key={o.orgId} action={managerAction} submit="Save manager" submitClassName={btnSecondaryCls} className="mb-2 flex flex-wrap items-end gap-2">
+              <input type="hidden" name="userId" value={user.id} />
+              <input type="hidden" name="orgId" value={o.orgId} />
+              <Field label={`Manager in ${o.orgName}`}><select name="managerUserId" defaultValue={o.managerUserId ?? ""} className={inputCls}><option value="">No named manager</option>{o.people.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.email})</option>)}</select></Field>
+            </ActionForm>
+          ))}
+        </Card>
+      )}
       <Card title="Roles">
         <table>
           <thead><tr><th>Role</th><th>Organisation</th><th>Approval limit</th><th>Status</th><th>Since</th><th /></tr></thead>

@@ -1,0 +1,1 @@
+ALTER TABLE "memberships" ADD COLUMN "manager_user_id" uuid;
