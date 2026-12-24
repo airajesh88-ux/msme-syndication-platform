@@ -32,6 +32,7 @@ import {
 import { getAuth } from "../src/auth";
 import { completeDemoOnboarding } from "./demo-onboarding";
 import { seedLenders } from "./demo-lenders";
+import { seedMemoDemo } from "./demo-memo";
 export { seedLenders };
 
 export async function seedReference() {
@@ -245,7 +246,8 @@ async function main() {
   const sample = await seedSampleDeals();
   const crm = await seedCrm();
   const lenderSeed = await seedLenders();
-  console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r, ...sample, ...crm, ...lenderSeed }));
+  const memoSeed = await seedMemoDemo();
+  console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r, ...sample, ...crm, ...lenderSeed, ...memoSeed }));
 }
 
 if (process.argv[1]?.endsWith("seed.ts")) {

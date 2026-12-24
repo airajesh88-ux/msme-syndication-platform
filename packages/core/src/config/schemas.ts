@@ -79,6 +79,20 @@ export const CONFIG_SCHEMAS = {
   pillars: pillarsSchema,
   scorecard: scorecardSchema,
   scorecard_challenger: z.object({ enabled: z.boolean(), scorecard: scorecardSchema }).strict(),
+  credit_policy: z
+    .object({
+      min_dscr: z.number().min(0).max(10),
+      max_debt_to_ebitda: z.number().min(0).max(50),
+      min_security_cover: z.number().min(0).max(10),
+      min_bureau_score: z.number().int().min(300).max(900),
+      min_vintage_years: z.number().min(0).max(50),
+      min_pillar_average: z.number().min(1).max(5),
+    })
+    .strict(),
+  credit_committee: z
+    .object({ quorum: z.number().int().min(1).max(15), approvals_needed: z.number().int().min(1).max(15), decline_revisit_months: z.number().int().min(1).max(36) })
+    .strict()
+    .refine((v) => v.approvals_needed <= v.quorum, "Approvals needed cannot be more than the quorum"),
   underwriting_assumptions: z.object({ proposed_rate_pct: z.number().min(0).max(40), red_flag_revenue_jump_pct: z.number().min(0).max(1000) }).strict(),
   data_retry: z
     .object({
@@ -276,6 +290,20 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     category: "Credit policy",
     schemaName: "scorecard_challenger",
     initial: { enabled: true, scorecard: CHALLENGER_SCORECARD },
+  },
+  {
+    key: "credit.policy",
+    description: "Credit policy limits; a memo outside them lists a deviation the approver must acknowledge",
+    category: "Credit policy",
+    schemaName: "credit_policy",
+    initial: { min_dscr: 1.25, max_debt_to_ebitda: 4, min_security_cover: 1, min_bureau_score: 700, min_vintage_years: 3, min_pillar_average: 3 },
+  },
+  {
+    key: "credit.committee",
+    description: "Credit committee quorum and approvals needed, and how many months after a decline the borrower may apply again",
+    category: "Credit policy",
+    schemaName: "credit_committee",
+    initial: { quorum: 2, approvals_needed: 2, decline_revisit_months: 6 },
   },
   {
     key: "underwriting.assumptions",

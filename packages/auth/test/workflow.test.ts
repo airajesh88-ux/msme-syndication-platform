@@ -8,6 +8,7 @@ import {
   completeTask,
   createDeal,
   DEAL_STATES,
+  DEFAULT_SECTIONS,
   getDeal,
   kriDashboard,
   listControls,
@@ -18,6 +19,7 @@ import {
   recordControlTest,
   releaseTask,
   runJob,
+  saveMemo,
   sendMandateLetter,
   signMandateLetter,
   taskInbox,
@@ -80,6 +82,12 @@ async function finishRequired(dealId: string) {
     await completeDemoOnboarding(dealId, "Precision Castings Pvt Ltd (synthetic)");
     done += 1;
   }
+  if (state === "memo_draft") {
+    // Approval waits for a verified credit memo.
+    const sections = DEFAULT_SECTIONS.map((s) => (s.key === "risks" || s.key === "conditions" ? { ...s, text: "Written by the analyst in this test." } : s));
+    await saveMemo(await ctx(E.analyst), { dealId, sections });
+    done += 1;
+  }
   if (state === "qualified") {
     // A deal is mandated only with a signed mandate letter.
     const letter = await sendMandateLetter(await ctx(E.rm), dealId);
@@ -110,7 +118,7 @@ describe("deal state machine", () => {
       const done = await finishRequired(deal.id);
       if (from !== "in_approval") expect(done).toBeGreaterThan(0); // approval is the decision itself
       const reason = ["closed", "monitoring"].includes(to) && from !== "disbursed" ? "Loan repaid / renewed in test" : undefined;
-      const r = await transitionDeal(await ctx(MOVER[from]!), { dealId: deal.id, to, reason });
+      const r = await transitionDeal(await ctx(MOVER[from]!), { dealId: deal.id, to, reason, acknowledgeDeviations: true });
       expect(r.override).toBe(false);
       visited.push(await stateOf(deal.id));
     }
@@ -119,36 +127,36 @@ describe("deal state machine", () => {
     expect(history).toHaveLength(path.length + 1);
     const d = await getDeal(await ctx(E.head), deal.id);
     expect(d.moves).toEqual([]); // closed is final
-    await expect(transitionDeal(await ctx(E.portfolio), { dealId: deal.id, to: "monitoring", reason: "reopen it" })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+    await expect(transitionDeal(await ctx(E.portfolio), { dealId: deal.id, to: "monitoring", reason: "reopen it", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
   });
 
   it("refuses illegal moves, wrong roles, moves over a delegated limit and a missing reason", async () => {
     const deal = await newDeal("Refusals (synthetic)");
-    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "approved" })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
-    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "memo_draft" })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
-    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "nonsense" })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "approved", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "memo_draft", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "nonsense", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
     await finishRequired(deal.id);
-    await expect(transitionDeal(await ctx(E.analyst), { dealId: deal.id, to: "qualified" })).rejects.toMatchObject({ code: "NO_PERMISSION" });
-    await expect(transitionDeal(await ctx(E.borrowerAdmin), { dealId: deal.id, to: "qualified" })).rejects.toBeInstanceOf(AuthzError);
-    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "declined" })).rejects.toMatchObject({ code: "REASON_REQUIRED" });
+    await expect(transitionDeal(await ctx(E.analyst), { dealId: deal.id, to: "qualified", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "NO_PERMISSION" });
+    await expect(transitionDeal(await ctx(E.borrowerAdmin), { dealId: deal.id, to: "qualified", acknowledgeDeviations: true })).rejects.toBeInstanceOf(AuthzError);
+    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "declined", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "REASON_REQUIRED" });
     // Walk to approval.
     for (const to of ["qualified", "mandated", "onboarding", "analysis", "diligence", "memo_draft", "in_approval"]) {
       const from = await stateOf(deal.id);
       await finishRequired(deal.id);
-      await transitionDeal(await ctx(MOVER[from]!), { dealId: deal.id, to });
+      await transitionDeal(await ctx(MOVER[from]!), { dealId: deal.id, to, acknowledgeDeviations: true });
     }
     // ₹2.5 crore is above the credit officer's ₹1 crore limit.
-    await expect(transitionDeal(await ctx(E.officer), { dealId: deal.id, to: "approved" })).rejects.toMatchObject({ code: "OVER_LIMIT" });
-    await expect(transitionDeal(await ctx(E.head, false), { dealId: deal.id, to: "approved" })).rejects.toMatchObject({ code: "STEP_UP_REQUIRED" });
+    await expect(transitionDeal(await ctx(E.officer), { dealId: deal.id, to: "approved", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "OVER_LIMIT" });
+    await expect(transitionDeal(await ctx(E.head, false), { dealId: deal.id, to: "approved", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "STEP_UP_REQUIRED" });
     // Send-back needs a reason, returns to the draft stage and creates the draft task again.
-    await expect(transitionDeal(await ctx(E.head), { dealId: deal.id, to: "memo_draft" })).rejects.toMatchObject({ code: "REASON_REQUIRED" });
-    await transitionDeal(await ctx(E.head), { dealId: deal.id, to: "memo_draft", reason: "Add the stock statement analysis" });
+    await expect(transitionDeal(await ctx(E.head), { dealId: deal.id, to: "memo_draft", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "REASON_REQUIRED" });
+    await transitionDeal(await ctx(E.head), { dealId: deal.id, to: "memo_draft", reason: "Add the stock statement analysis", acknowledgeDeviations: true });
     expect(await stateOf(deal.id)).toBe("memo_draft");
     const drafts = await getDb().select().from(tasks).where(and(eq(tasks.dealId, deal.id), eq(tasks.templateKey, "draft_memo")));
     expect(drafts.map((t) => t.status).sort()).toEqual(["done", "open"]);
     await finishRequired(deal.id);
-    await transitionDeal(await ctx(E.analyst), { dealId: deal.id, to: "in_approval" });
-    await transitionDeal(await ctx(E.head), { dealId: deal.id, to: "declined", reason: "Cash flows too thin" });
+    await transitionDeal(await ctx(E.analyst), { dealId: deal.id, to: "in_approval", acknowledgeDeviations: true });
+    await transitionDeal(await ctx(E.head), { dealId: deal.id, to: "declined", reason: "Cash flows too thin", acknowledgeDeviations: true });
     expect(await stateOf(deal.id)).toBe("declined");
     const open = await getDb().select().from(tasks).where(and(eq(tasks.dealId, deal.id), eq(tasks.status, "open")));
     expect(open).toHaveLength(0);
@@ -159,23 +167,23 @@ describe("deal state machine", () => {
     for (const to of ["qualified", "mandated", "onboarding", "analysis", "diligence", "memo_draft", "in_approval", "approved", "outreach"]) {
       const from = await stateOf(small.id);
       await finishRequired(small.id);
-      await transitionDeal(await ctx(from === "in_approval" ? E.officer : MOVER[from]!), { dealId: small.id, to });
+      await transitionDeal(await ctx(from === "in_approval" ? E.officer : MOVER[from]!), { dealId: small.id, to, acknowledgeDeviations: true });
     }
-    await transitionDeal(await ctx(E.structuring), { dealId: small.id, to: "dropped_by_lenders", reason: "No lender appetite for the sector" });
+    await transitionDeal(await ctx(E.structuring), { dealId: small.id, to: "dropped_by_lenders", reason: "No lender appetite for the sector", acknowledgeDeviations: true });
     expect(await stateOf(small.id)).toBe("dropped_by_lenders");
 
     const w = await newDeal("Withdrawn deal (synthetic)");
-    await expect(transitionDeal(await ctx(E.rm), { dealId: w.id, to: "dropped_by_lenders", reason: "not yet" })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
-    await transitionDeal(await ctx(E.rm), { dealId: w.id, to: "withdrawn", reason: "Borrower found other funding" });
+    await expect(transitionDeal(await ctx(E.rm), { dealId: w.id, to: "dropped_by_lenders", reason: "not yet", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+    await transitionDeal(await ctx(E.rm), { dealId: w.id, to: "withdrawn", reason: "Borrower found other funding", acknowledgeDeviations: true });
     expect(await stateOf(w.id)).toBe("withdrawn");
   });
 
   it("waits for the stage's required tasks; only an override role can skip them, with a reason, and it is counted", async () => {
     const deal = await newDeal("Override (synthetic)");
-    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "qualified" })).rejects.toMatchObject({ code: "GUARD_FAILED" });
-    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "qualified", overrideReason: "I want to skip it please" })).rejects.toMatchObject({ code: "NO_PERMISSION" });
+    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "qualified", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "GUARD_FAILED" });
+    await expect(transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "qualified", overrideReason: "I want to skip it please", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "NO_PERMISSION" });
     // The credit head can override but holds no lead permission, so the move itself is refused.
-    await expect(transitionDeal(await ctx(E.head), { dealId: deal.id, to: "qualified", overrideReason: "Urgent board request" })).rejects.toMatchObject({ code: "NO_PERMISSION" });
+    await expect(transitionDeal(await ctx(E.head), { dealId: deal.id, to: "qualified", overrideReason: "Urgent board request", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "NO_PERMISSION" });
     // The override check runs on the stage permission's holder: an RM with an override reason but no override role is refused.
     const [t] = await getDb().select().from(workflowTransitions).innerJoin(workflowInstances, eq(workflowInstances.id, workflowTransitions.instanceId)).where(eq(workflowInstances.entityId, deal.id));
     expect(t!.workflow_transitions.toState).toBe("lead");
@@ -188,14 +196,14 @@ describe("guard override by a role that holds both", () => {
     for (const to of ["qualified", "mandated", "onboarding", "analysis", "diligence", "memo_draft", "in_approval"]) {
       const from = await stateOf(deal.id);
       await finishRequired(deal.id);
-      await transitionDeal(await ctx(MOVER[from]!), { dealId: deal.id, to });
+      await transitionDeal(await ctx(MOVER[from]!), { dealId: deal.id, to, acknowledgeDeviations: true });
     }
     // Add a required task that blocks approval, then the head approves with an override.
     const ownOrg = await orgId("Arranger Platform (demo)");
     await addDealTask(await ctx(E.analyst), { dealId: deal.id, orgId: ownOrg, role: "credit_analyst", title: "Confirm GST returns match turnover", dueHours: 24, required: true });
-    await expect(transitionDeal(await ctx(E.head), { dealId: deal.id, to: "approved" })).rejects.toMatchObject({ code: "GUARD_FAILED" });
-    await expect(transitionDeal(await ctx(E.head), { dealId: deal.id, to: "approved", overrideReason: "short" })).rejects.toMatchObject({ code: "GUARD_FAILED" });
-    const r = await transitionDeal(await ctx(E.head), { dealId: deal.id, to: "approved", overrideReason: "GST check done offline by the head; evidence on file" });
+    await expect(transitionDeal(await ctx(E.head), { dealId: deal.id, to: "approved", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "GUARD_FAILED" });
+    await expect(transitionDeal(await ctx(E.head), { dealId: deal.id, to: "approved", overrideReason: "short", acknowledgeDeviations: true })).rejects.toMatchObject({ code: "GUARD_FAILED" });
+    const r = await transitionDeal(await ctx(E.head), { dealId: deal.id, to: "approved", overrideReason: "GST check done offline by the head; evidence on file", acknowledgeDeviations: true });
     expect(r.override).toBe(true);
     const [t] = await getDb().select().from(workflowTransitions).where(eq(workflowTransitions.toState, "approved")).orderBy(workflowTransitions.occurredAt).limit(50).then((rows) => rows.filter((x) => x.overrideReason));
     expect(t!.overrideReason).toContain("GST check");
@@ -209,7 +217,7 @@ describe("task inbox", () => {
   it("borrowers see and work only their own organisation's tasks; lenders and agencies get tasks added for them", async () => {
     const deal = await newDeal("Inbox (synthetic)");
     await finishRequired(deal.id);
-    await transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "qualified" });
+    await transitionDeal(await ctx(E.rm), { dealId: deal.id, to: "qualified", acknowledgeDeviations: true });
     const borrowerInbox = await taskInbox(await ctx(E.borrowerAdmin));
     const profile = borrowerInbox.mine.find((r) => r.task.dealId === deal.id);
     expect(profile?.task.title).toContain("company profile");

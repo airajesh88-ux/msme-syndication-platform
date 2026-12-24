@@ -25,6 +25,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const canSendMandate = hasPermissionInActiveOrg(s.principal, "deal.create");
   const ONBOARDING_ON = ["onboarding", "analysis", "diligence", "memo_draft", "in_approval", "approved", "outreach", "lender_review", "term_sheet_signed", "closing"];
   const showOnboarding = ONBOARDING_ON.includes(d.wf.state) && hasPermissionInActiveOrg(s.principal, "borrower.view");
+  const showMemo = ["analysis", "diligence", "memo_draft", "in_approval", "approved", "outreach", "lender_review", "term_sheet_signed", "closing", "disbursed", "monitoring", "renewal_due", "declined"].includes(d.wf.state);
   const [ob, docs] = showOnboarding ? await Promise.all([borrowerOnboarding(s.ctx, d.deal.borrowerOrgId), dealDocuments(s.ctx, d.deal.id)]) : [null, null];
   const canPull = hasPermissionInActiveOrg(s.principal, "data.pull");
   const canReview = hasPermissionInActiveOrg(s.principal, "document.review");
@@ -41,6 +42,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           <Badge tone={stateTone(state)}>{STATE_LABELS[state] ?? state}</Badge>
           {showOnboarding && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/data`}>Data and cross-checks</Link>}
           {showOnboarding && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/underwriting`}>Underwriting</Link>}
+          {showMemo && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/memo`}>Credit memo</Link>}
         </div>
         <Card>
           <dl className="grid gap-2 text-sm md:grid-cols-4">
@@ -69,6 +71,15 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
                   <Field label={m.reasonRequired ? "Reason (required)" : "Note (optional)"}>
                     <textarea name="reason" rows={2} required={m.reasonRequired} minLength={m.reasonRequired ? 5 : undefined} className={inputCls} />
                   </Field>
+                  {m.to === "approved" && (
+                    <label className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" name="acknowledgeDeviations" className="mt-1" />
+                      <span>I have read the memo and its deviations from credit policy (<Link className="text-blue-700 underline" href={`/staff/deals/${d.deal.id}/memo`}>open the memo</Link>)</span>
+                    </label>
+                  )}
+                  {m.to === "declined" && d.wf.state === "in_approval" && (
+                    <Field label="Borrower may apply again from" hint="Leave empty for the default in credit policy"><input type="date" name="revisitOn" className={inputCls} /></Field>
+                  )}
                   {m.guarded && d.blocking.length > 0 && canOverride && (
                     <Field label="Override reason" hint="Needed only to move on before the tasks above are done">
                       <textarea name="overrideReason" rows={2} className={inputCls} />

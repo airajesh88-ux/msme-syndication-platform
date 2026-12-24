@@ -18,11 +18,20 @@ export async function createDealAction(_: unknown, fd: FormData): Promise<Action
 export async function transitionAction(_: unknown, fd: FormData): Promise<ActionResult> {
   const dealId = str(fd, "dealId");
   const r = await runAction(
-    (ctx) => transitionDeal(ctx, { dealId, to: str(fd, "to"), reason: str(fd, "reason") || undefined, overrideReason: str(fd, "overrideReason") || undefined }),
+    (ctx) =>
+      transitionDeal(ctx, {
+        dealId,
+        to: str(fd, "to"),
+        reason: str(fd, "reason") || undefined,
+        overrideReason: str(fd, "overrideReason") || undefined,
+        acknowledgeDeviations: fd.get("acknowledgeDeviations") === "on",
+        revisitOn: str(fd, "revisitOn") || undefined,
+      }),
     "Moved.",
   );
   if (r.ok) {
     revalidatePath(`/staff/deals/${dealId}`);
+    revalidatePath(`/staff/deals/${dealId}/memo`);
     revalidatePath("/staff/deals");
     revalidatePath("/tasks");
   }

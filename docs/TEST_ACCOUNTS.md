@@ -62,3 +62,10 @@ without one. Borrower users can also ask for an emailed one-time code.
     names, add collateral, assess the seven pillars, run the red-flag checks, the scorecards and the
     lender gap analysis. Give a valuation to Demo Valuers; as valuer@valuers, submit it in the agency
     workspace; as the analyst, accept it. Red flags are cleared by officer@arranger or head@arranger.
+14. Credit memo and approval: two demo deals wait in "In approval": Plant modernisation (₹4 crore)
+    and Foundry expansion (₹7.5 crore). As head@arranger, open Plant modernisation, then Credit memo:
+    the numbers are verified and three deviations are listed. Approve without ticking the
+    acknowledgement (refused), then tick it and approve; download the PDF. For Foundry expansion,
+    which is above the committee threshold, open a committee meeting and vote; then sign in as
+    committee@arranger and cast the second vote. As analyst@arranger, edit a memo on a deal in
+    "Credit memo draft" and type a number that matches no figure to see the check refuse it.

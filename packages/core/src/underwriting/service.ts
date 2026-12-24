@@ -338,7 +338,7 @@ export async function decideAgencyReport(ctx: RequestContext, input: { assignmen
 // ---------------------------------------------------------------- facts, fraud, scores, gaps
 
 /** Everything the engines need about a deal, gathered once. */
-async function dealFacts(tx: Tx, dealId: string) {
+export async function dealFacts(tx: Tx, dealId: string) {
   const row = await dealRow(tx, dealId);
   const { deal } = row;
   const [{ value: assumptions }] = await Promise.all([cfgValue<{ proposed_rate_pct: number; red_flag_revenue_jump_pct: number }>(tx, "underwriting.assumptions")]);
@@ -419,12 +419,12 @@ export async function clearFraudFlag(ctx: RequestContext, input: { flagId: strin
   });
 }
 
-function bestCover(f: Awaited<ReturnType<typeof dealFacts>>, profile?: Pick<LenderProfile, "security">) {
+export function bestCover(f: Awaited<ReturnType<typeof dealFacts>>, profile?: Pick<LenderProfile, "security">) {
   const sec = profile ?? { security: Object.keys(SECURITY_TYPES).filter((t) => !t.endsWith("guarantee")).map((t) => ({ type: t as keyof typeof SECURITY_TYPES, haircutPct: 0 })) };
   return securityCover(f.collaterals, sec, f.deal.amountPaise);
 }
 
-function metricInputs(f: Awaited<ReturnType<typeof dealFacts>>): Partial<Record<Metric, number | null>> {
+export function metricInputs(f: Awaited<ReturnType<typeof dealFacts>>): Partial<Record<Metric, number | null>> {
   return {
     dscrWithProposed: f.ratios?.dscrWithProposed ?? null,
     dscr: f.ratios?.dscr ?? null,

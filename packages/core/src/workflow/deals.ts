@@ -8,6 +8,7 @@ import { platformOrgId, workflowConfig } from "./config";
 import { checklistStatusTx } from "../documents/service";
 import { borrowerProfiles, persons } from "@msme/db";
 import { findTransition, isDealState, STATE_LABELS, TERMINAL_STATES, transitionsFrom, type DealState, type TransitionDef } from "./definition";
+import { castVote, memoSubmissionGateTx, needsCommitteeTx, recordDecisionTx } from "../memo/service";
 
 export const LOAN_TYPES = ["Term loan", "Working capital", "Machinery finance", "Supply chain finance", "Refinance"] as const;
 
@@ -207,6 +208,10 @@ const transitionSchema = z.object({
   to: z.string(),
   reason: z.string().trim().max(1000).optional(),
   overrideReason: z.string().trim().max(1000).optional(),
+  /** Approver confirms they have read the memo's deviations from credit policy. */
+  acknowledgeDeviations: z.boolean().optional(),
+  /** On a decline: when the borrower may apply again (defaults from config). */
+  revisitOn: z.string().optional(),
 });
 
 /**
@@ -245,6 +250,8 @@ export async function transitionDeal(ctx: RequestContext, raw: z.input<typeof tr
         const gaps = await onboardingGaps(tx, deal.id, deal.borrowerOrgId);
         if (gaps.length) throw new DomainError("ONBOARDING_INCOMPLETE", `Onboarding is not finished: ${gaps.join("; ")}`);
       }
+      // Approval waits for a verified memo that still matches the data. No override.
+      if (wf.state === "memo_draft" && def.to === "in_approval") await memoSubmissionGateTx(tx, deal.id);
       let override: string | null = null;
       let failures: { id: string; title: string }[] = [];
       if (def.guarded) {
@@ -261,6 +268,26 @@ export async function transitionDeal(ctx: RequestContext, raw: z.input<typeof tr
           override = input.overrideReason;
         }
       }
+      if (wf.state === "in_approval") {
+        if (def.to === "approved" && (await needsCommitteeTx(tx, deal.amountPaise))) throw new DomainError("COMMITTEE_REQUIRED", "This amount needs a credit committee decision");
+        await recordDecisionTx(tx, ctx, deal, def.to, { acknowledgeDeviations: input.acknowledgeDeviations, revisitOn: input.revisitOn, reason: input.reason });
+      }
+      return applyDealMoveTx(tx, ctx, deal, wf, def, { reason: input.reason ?? null, override, failures });
+    },
+  );
+}
+
+/** Applies a checked move: closes the stage's tasks, moves the deal, logs it and opens the next stage's tasks. */
+export async function applyDealMoveTx(
+  tx: Tx,
+  ctx: RequestContext,
+  deal: typeof deals.$inferSelect,
+  wf: typeof workflowInstances.$inferSelect,
+  def: TransitionDef,
+  opts: { reason: string | null; override: string | null; failures: { id: string; title: string }[] },
+) {
+      const { override, failures } = opts;
+      const input = { reason: opts.reason };
       const cancelled = await cancelStageTasks(tx, deal.id, wf.state, ctx.principal.userId);
       const [moved] = await tx
         .update(workflowInstances)
@@ -289,8 +316,17 @@ export async function transitionDeal(ctx: RequestContext, raw: z.input<typeof tr
       });
       const created = await createStageTasks(tx, deal, def.to, ctx.principal.userId);
       return { from: wf.state as DealState, to: def.to, override: Boolean(override), tasksCreated: created.length };
-    },
-  );
+}
+
+/** A committee vote; when the meeting decides, the deal moves on the committee's authority. */
+export async function voteInCommittee(ctx: RequestContext, input: Parameters<typeof castVote>[1]) {
+  return castVote(ctx, input, async (tx, c, dealId, to, reason) => {
+    const { deal, wf } = await loadDealTx(tx, dealId, true);
+    const def = findTransition(wf.state, to);
+    if (!def) throw new DomainError("ILLEGAL_TRANSITION", "The deal is no longer waiting for approval");
+    await recordDecisionTx(tx, c, deal, to, { acknowledgeDeviations: true, reason }, "committee");
+    return applyDealMoveTx(tx, c, deal, wf, def, { reason, override: null, failures: [] });
+  });
 }
 
 export async function listBorrowerOrgs(ctx: RequestContext) {

@@ -21,6 +21,8 @@ export const deals = pgTable(
     tenorMonths: integer("tenor_months"),
     /** Borrower's sector for matching (set during underwriting; lenders' sector limits check it). */
     sector: text("sector"),
+    /** After a decline: when the arranger may look at the borrower again. */
+    revisitOn: text("revisit_on"),
     ...auditColumns(),
   },
   (t) => [index("deals_borrower_idx").on(t.borrowerOrgId), check("deals_amount_positive", sql`${t.amountPaise} > 0`)],

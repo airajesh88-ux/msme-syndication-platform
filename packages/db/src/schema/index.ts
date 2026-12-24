@@ -7,3 +7,4 @@ export * from "./onboarding";
 export * from "./lenders";
 export * from "./data";
 export * from "./underwriting";
+export * from "./memo";
