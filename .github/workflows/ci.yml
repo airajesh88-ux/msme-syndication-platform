@@ -62,8 +62,10 @@ jobs:
       - name: Backup and restore drill (dump, restore into an empty database, compare every table, verify the audit chain)
         run: |
           psql postgres://postgres:postgres@localhost:5432/postgres -c "create database msme_restore"
-          sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq postgresql-client-16 >/dev/null
-          PG_BIN=/usr/lib/postgresql/16/bin SOURCE_URL=$DATABASE_URL TARGET_URL=postgres://postgres:postgres@localhost:5432/msme_restore scripts/restore-drill.sh
+          # Client tools must match the server (16); run them from the same image as the database.
+          mkdir -p /tmp/pg16
+          for t in pg_dump pg_restore; do printf '#!/bin/sh\nexec docker run --rm --network host -v /tmp:/tmp postgres:16 %s "$@"\n' "$t" > /tmp/pg16/$t; chmod +x /tmp/pg16/$t; done
+          PG_BIN=/tmp/pg16 SOURCE_URL=$DATABASE_URL TARGET_URL=postgres://postgres:postgres@localhost:5432/msme_restore scripts/restore-drill.sh
       - run: pnpm --filter @msme/web build
       - run: pnpm --filter @msme/web exec playwright install --with-deps chromium
       - name: Playwright (sign-in paths, MFA enrolment, lockout, session expiry, step-up, admin)
