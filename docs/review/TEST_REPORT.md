@@ -116,3 +116,17 @@ These do not lend themselves to automated tests; each role's tester should walk 
 After the fixes: 188 tests in the auth package pass (49 known gaps expected to fail), the Phase 1
 gate passes 10 of 10 on a fresh database, and migrating and seeding a second time (as each production
 deploy does) works.
+
+## Enhancements built (24 December, evening)
+
+Thirty-eight of the 49 gap cases are now normal tests, because the enhancement each one asked for is
+built (see [ENHANCEMENTS.md](ENHANCEMENTS.md), items marked **Built**). The whole auth package now
+runs 227 passing tests with 11 gap cases still expected to fail; authz 61, core 11, audit 3. The Phase
+1 gate passes 10 of 10 on a fresh database and after upgrading a database seeded at the previous
+`main`, with no audit chain breaks.
+
+The 11 gap cases left are the ones that need someone outside the code: India region (TECH-1, REG-1),
+real e-sign (LEG-1), the arranger or lending service provider opinion (LEG-3), mobile one-time codes
+through an SMS provider (BOR-1), object storage for files (TECH-4), a staging environment (TECH-3),
+production start-up checks for the cron secret and error monitoring (COO-1, TECH-5), Hindi (BOR-3) and
+watermarking a borrower's own PDF (LEN-1).

@@ -37,3 +37,17 @@
 - Eleven business roles reviewed the PoC; gaps in `docs/review/ROLE_REVIEW.md`, ranked in `docs/review/ENHANCEMENTS.md`.
 - One test suite per role in `packages/auth/test/roles/` (119 cases: 61 pass, 49 known gaps, 9 defect cases covering 5 defects); results in `docs/review/TEST_REPORT.md`.
 - Defects DEF-1 to DEF-5 fixed (migration 0025 for write-once signed records and staff notices; exception raiser recorded; reconciliation KRI; unreleased answers hidden from lenders).
+
+## 24 December 2026 (evening): enhancements from the role review
+
+Built on branch `stabilise/enhancements-1` in batches, each with its role tests turned from gap
+cases into normal tests: management roles and time-limited inspector access; staff data-access
+logging; reassigning tasks and changing a deal's RM; duplicate lead checks; credit sign-off when
+lender terms move; promoter groups; repayment schedule; partner KYC before payouts; data retention
+with legal holds; data-rights requests; platform terms at first sign-in; grievance officer in
+acknowledgements; MIS forecast and splits by channel, lender and RM; on-time by stage; board and
+inspection packs; follow-up tasks; lost-lead and decline reasons; partner earnings; reasons for
+withdrawn commitments; borrower view log; non-circumvention report; lender deal pack export; vendor
+register; covenant waivers with lender consent; named managers on missed deadlines; support's
+read-only view. Migrations 0026 to 0032. Placeholders in configuration: retention periods, terms
+text, grievance officer, stage likelihoods. See docs/review/ENHANCEMENTS.md for what is left.
