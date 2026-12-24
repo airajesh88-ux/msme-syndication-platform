@@ -39,6 +39,8 @@ test("the analyst spreads the financials, sets terms, adds collateral, scores th
   await page.goto("/staff/deals");
   await page.getByRole("link", { name: /DL-1001/ }).first().click();
   await page.getByRole("link", { name: "Underwriting" }).click();
+  // The click returns before the navigation finishes, so wait for the address to change.
+  await page.waitForURL(/\/underwriting$/);
   uwUrl = page.url();
   await page.locator('input[name="tenorMonths"]').fill("60");
   await page.locator('select[name="sector"]').selectOption("Castings and forgings");
