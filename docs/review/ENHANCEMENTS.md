@@ -13,7 +13,7 @@ money. *Vendor*: needs a provider chosen and contracted. *Counsel*: needs a lawy
 
 Effort: S (under a day), M (a few days), L (a week or more).
 
-## Defects to fix first
+## Defects to fix first (all five fixed on 24 December)
 
 | Rank | ID | Enhancement | Roles | Effort | Who |
 |---|---|---|---|---|---|

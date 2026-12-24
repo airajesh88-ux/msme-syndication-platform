@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import * as core from "@msme/core";
 import { answerQuestion, askQuestion, downloadRoomItem, lenderDealRoom, lenderOpportunities, releaseAnswer, shareInRoom, signNda, submitCommitment } from "@msme/core";
 import { closeDb, dealLenders, dealQuestions, dealViews, devOutbox, documents, getDb, lenders } from "@msme/db";
-import { A, ctxFor, defect, demoDeal, gap, newUser, refused, show } from "./_fixtures";
+import { A, ctxFor, demoDeal, gap, newUser, refused, show } from "./_fixtures";
 
 afterAll(() => closeDb());
 
@@ -42,7 +42,7 @@ describe("Lender: access, the record and fair treatment", () => {
     expect(views.length).toBeGreaterThan(0);
   });
 
-  defect("DEF-5b", "the structuring lead is told when a lender signs an NDA (the notice is dropped: the lender's session cannot see staff accounts)", async () => {
+  it("the structuring lead is told when a lender signs an NDA (fixed: DEF-5)", async () => {
     const mail = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.structuring));
     expect(show(mail)).toContain("signed the NDA");
   });
@@ -59,7 +59,7 @@ describe("Lender: access, the record and fair treatment", () => {
     expect(views.length).toBeGreaterThan(0);
   });
 
-  defect("DEF-2", "a borrower's answer reaches lenders only after staff release it (the service returns it to the asking lender early; only the page hides it)", async () => {
+  it("a borrower's answer reaches lenders only after staff release it (fixed: DEF-2)", async () => {
     const q = await askQuestion(await ctxFor(A.bankCredit), { dealId, question: "What share of sales goes to the top two customers?" });
     const qid = (q as { id?: string }).id ?? (await getDb().select().from(dealQuestions).where(eq(dealQuestions.dealId, dealId)))[0]!.id;
     await answerQuestion(await ctxFor(A.accounts), { questionId: qid, answer: "Sixty-two percent across two auto makers (synthetic)" });

@@ -449,7 +449,10 @@ export async function lenderDealRoom(ctx: RequestContext, dealId: string) {
     if (!deal) throw new DomainError("NO_ACCESS", "Your organisation has no current access to this deal room");
     await tx.insert(dealViews).values({ dealId, lenderOrgId: ctx.principal.activeOrgId, userId: ctx.principal.userId, action: "open_room", ip: ctx.meta.ip ?? null });
     const items = await tx.select({ id: dealRoomItems.id, kind: dealRoomItems.kind, title: dealRoomItems.title, filename: dealRoomItems.filename, sharedAt: dealRoomItems.sharedAt }).from(dealRoomItems).where(eq(dealRoomItems.dealId, dealId));
-    const questions = await tx.select().from(dealQuestions).where(eq(dealQuestions.dealId, dealId)).orderBy(desc(dealQuestions.createdAt));
+    // A borrower's answer reaches lenders only after staff release it (the asking lender included).
+    const questions = (await tx.select().from(dealQuestions).where(eq(dealQuestions.dealId, dealId)).orderBy(desc(dealQuestions.createdAt))).map((q) =>
+      q.status === "released" ? q : { ...q, answer: null, answeredBy: null, answeredAt: null },
+    );
     const [mine] = await tx.select().from(commitments).where(and(eq(commitments.dealId, dealId), eq(commitments.lenderOrgId, ctx.principal.activeOrgId)));
     const sheets = await tx.select().from(termSheets).where(and(eq(termSheets.dealId, dealId), ne(termSheets.status, "superseded"))).orderBy(desc(termSheets.versionNo));
     const [dl] = await tx.select().from(dealLenders).where(and(eq(dealLenders.dealId, dealId), eq(dealLenders.lenderOrgId, ctx.principal.activeOrgId)));

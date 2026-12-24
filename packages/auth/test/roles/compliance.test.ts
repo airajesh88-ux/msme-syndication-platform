@@ -8,7 +8,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import * as core from "@msme/core";
 import { borrowerOnboarding, clearException, complianceView, consentRegisterCsv, giveConsent, onboardPartner, raiseGrievance, recordControlTest, reviewScreening, runJob, savePerson, screenBorrower } from "@msme/core";
 import { closeDb, consents, dataAccessEvents, exceptions, getDb, grievances, referralPartners, screenings } from "@msme/db";
-import { A, CASTINGS, PLATFORM, ctxFor, defect, gap, newOrg, newUser, orgId, refused, show } from "./_fixtures";
+import { A, CASTINGS, PLATFORM, ctxFor, gap, newOrg, newUser, orgId, refused, show } from "./_fixtures";
 import type { RequestContext } from "@msme/core";
 
 afterAll(() => closeDb());
@@ -60,7 +60,7 @@ describe("Compliance: AML, consent, complaints and independent control testing",
     await refused(clearException(await ctxFor(A.auditor), { id: ex!.id, note: "Auditor trying to clear it" }), "NO_PERMISSION", "READ_ONLY");
   });
 
-  defect("DEF-4", "whoever caused an exception cannot clear it (SPEC 5.5 rule 7): the person who recorded a failed control test clears their own exception", async () => {
+  it("whoever caused an exception cannot clear it (SPEC 5.5 rule 7): not the person who recorded a failed control test (fixed: DEF-4)", async () => {
     const tester = await newUser(await orgId(PLATFORM), "risk_compliance", "Control Tester");
     await recordControlTest(tester, { controlCode: "MFA-01", result: "fail", notes: "Step-up was not asked for on one export in the sample (synthetic)" });
     const [ex] = await getDb().select().from(exceptions).where(eq(exceptions.controlCode, "MFA-01")).orderBy(desc(exceptions.raisedAt)).limit(1);

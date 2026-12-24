@@ -1,5 +1,5 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
-import { exceptions, jobRuns, kriValues, slaTimers, tasks, workflowTransitions, type Tx } from "@msme/db";
+import { exceptions, jobRuns, kriValues, reconBreaks, slaTimers, tasks, workflowTransitions, type Tx } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
 import { raiseException } from "./exceptions";
@@ -12,7 +12,7 @@ export const KRI_DEFS = [
   { key: "repeat_sla_breaches_30_days", label: "Missed twice (30 days)", note: "Tasks that missed the escalated deadline too" },
   { key: "guard_overrides_30_days", label: "Stage-rule overrides (30 days)", note: "Deals moved on without their stage tasks done" },
   { key: "failed_jobs_7_days", label: "Failed jobs (7 days)", note: "Scheduled jobs that ended in an error" },
-  { key: "reconciliation_breaks", label: "Reconciliation breaks", note: "Reconciliations arrive in M11; zero until then" },
+  { key: "reconciliation_breaks", label: "Reconciliation breaks", note: "Open breaks from the reconciliations, not yet resolved" },
 ] as const;
 export type KriKey = (typeof KRI_DEFS)[number]["key"];
 type Thresholds = Record<string, { amber: number; red: number }>;
@@ -39,7 +39,7 @@ export async function computeKris(tx: Tx, now = new Date()) {
     repeat_sla_breaches_30_days: await one(tx.select({ n: count }).from(slaTimers).where(and(eq(slaTimers.breachCount, 2), gte(slaTimers.firstBreachedAt, d30)))),
     guard_overrides_30_days: await one(tx.select({ n: count }).from(workflowTransitions).where(and(sql`${workflowTransitions.overrideReason} is not null`, gte(workflowTransitions.occurredAt, d30)))),
     failed_jobs_7_days: await one(tx.select({ n: count }).from(jobRuns).where(and(eq(jobRuns.status, "failed"), gte(jobRuns.startedAt, d7)))),
-    reconciliation_breaks: 0,
+    reconciliation_breaks: await one(tx.select({ n: count }).from(reconBreaks).where(eq(reconBreaks.status, "open"))),
   };
   const cfg = await getEffectiveConfigTx(tx, "controls.kri_thresholds", now);
   const thresholds = (cfg?.value ?? CONFIG_ITEMS.find((c) => c.key === "controls.kri_thresholds")!.initial) as Thresholds;

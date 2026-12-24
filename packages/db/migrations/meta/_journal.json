@@ -176,6 +176,13 @@
       "when": 1798095559596,
       "tag": "0024_numbering",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798120520877,
+      "tag": "0025_signed_records_and_staff_notices",
+      "breakpoints": true
     }
   ]
 }

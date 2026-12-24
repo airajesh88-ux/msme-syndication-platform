@@ -10,9 +10,9 @@ Terraform all green). Nothing ran against production.
 | | Cases |
 |---|---|
 | Existing tests (unit, integration, permission matrix) | 188 pass |
-| Role suites: pass | 61 |
+| Role suites: pass | 61 at first run; 70 after the five defects were fixed |
 | Role suites: known gaps (the platform does not do this yet) | 49 |
-| Role suites: defects (the platform claims this and does not deliver it) | 9 cases, 5 defects |
+| Role suites: defects (the platform claimed this and did not deliver it) | 9 cases, 5 defects, all fixed on 24 December |
 | Unexpected failures | 0 |
 
 Gap and defect cases are written for the behaviour each role wants. They run with vitest's
@@ -67,7 +67,7 @@ one fails: `ROLE_GAPS_SHOW=1 pnpm --filter @msme/auth exec vitest run test/roles
   are logged; each approval's decider matches the stage move; audit entries carry actor, address,
   request and hash.
 
-## Defects found
+## Defects found (all five fixed on 24 December; their cases are now normal tests)
 
 | ID | What the tester found | Evidence | Severity |
 |---|---|---|---|
@@ -102,3 +102,17 @@ These do not lend themselves to automated tests; each role's tester should walk 
 | Legal | Every agreement text (placeholders today); signature evidence would stand up |
 | Compliance | Control register tests per the control-testing runbook; consent register export |
 | Regulator | Walk an inspector through one deal end to end using only the auditor seat |
+
+## Fixes (24 December)
+
+| ID | Fix |
+|---|---|
+| DEF-3 | Migration 0025: signed mandate letters, accepted referral agreements and signed lender agreements are write-once for every session; the term sheet guard no longer lets platform sessions edit the text, and an accepted term sheet cannot change at all. |
+| DEF-5 | `notifyRole` finds staff through `app_staff_with_role()`, a database function that returns active platform staff only, so notices raised from outside sessions reach them. |
+| DEF-4 | An exception records the person whose action raised it (`raisedBy` defaults to the actor), so SoD rule 7 applies. |
+| DEF-1 | The indicator counts open reconciliation breaks. |
+| DEF-2 | The lender's deal room returns an answer only after it is released. |
+
+After the fixes: 188 tests in the auth package pass (49 known gaps expected to fail), the Phase 1
+gate passes 10 of 10 on a fresh database, and migrating and seeding a second time (as each production
+deploy does) works.

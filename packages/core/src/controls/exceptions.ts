@@ -35,7 +35,7 @@ export async function raiseException(tx: Tx, actor: AuditActor, input: RaiseInpu
       detail: input.detail ?? null,
       controlCode: input.controlCode ?? null,
       ownerRole: input.ownerRole ?? "risk_compliance",
-      raisedBy: input.raisedBy ?? null,
+      raisedBy: input.raisedBy ?? actor.userId ?? null,
       dueAt,
       dedupeKey: input.dedupeKey ?? null,
     })
@@ -65,7 +65,9 @@ export async function recordControlRun(
 
 /** Emails (to the synthetic outbox in the PoC) everyone who holds a platform role. */
 export async function notifyRole(tx: Tx, roleKey: string, subject: string, body: string) {
-  const users = await usersWithRole(tx, roleKey);
+  // Staff accounts are hidden by row-level security from borrower, lender, partner and agency
+  // sessions, so the recipients come from a database function that returns platform staff only.
+  const users = (await tx.execute(sql`select id, email, name from app_staff_with_role(${roleKey})`)).rows as { id: string; email: string; name: string }[];
   if (users.length) await tx.insert(devOutbox).values(users.map((u) => ({ channel: "email", recipient: u.email.toLowerCase(), subject, body })));
   return users.length;
 }

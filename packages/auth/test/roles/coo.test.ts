@@ -8,7 +8,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { ageBucket, computeKris, createDeal, defineJob, kriDashboard, runJob } from "@msme/core";
 import { authUser, closeDb, exceptions, getDb, jobRuns, reconBreaks, reconRuns, slaTimers, tasks, withTenant, SYSTEM_CONTEXT } from "@msme/db";
 import { loadEnv } from "@msme/config";
-import { A, CASTINGS, ctxFor, defect, gap, orgId } from "./_fixtures";
+import { A, CASTINGS, ctxFor, gap, orgId } from "./_fixtures";
 
 afterAll(() => closeDb());
 
@@ -69,7 +69,7 @@ describe("COO: controls run on time and show in the indicators", () => {
     await expect(kriDashboard(await ctxFor(A.rm))).rejects.toMatchObject({ code: "NO_PERMISSION" });
   });
 
-  defect("DEF-1", "an open reconciliation break is counted in the 'Reconciliation breaks' indicator (it is fixed at zero)", async () => {
+  it("an open reconciliation break is counted in the 'Reconciliation breaks' indicator (fixed: DEF-1)", async () => {
     const db = getDb();
     const [run] = await db.insert(reconRuns).values({ kind: "disbursement_invoice_receipt", checked: 1, breaks: 1 }).returning();
     await db.insert(reconBreaks).values({ runId: run!.id, kind: "disbursement_invoice_receipt", code: "MISSING_RECEIPT", detail: { synthetic: true } });

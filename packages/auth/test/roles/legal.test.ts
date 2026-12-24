@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import * as core from "@msme/core";
 import { acceptPartnerAgreement, lenderOpportunities, onboardPartner, sendMandateLetter, signMandateLetter, tenantOf } from "@msme/core";
 import { auditEvents, authUser, closeDb, dealLenders, getDb, lenderAgreements, mandateLetters, referralAgreements, termSheets, withTenant } from "@msme/db";
-import { A, CASTINGS, createDealFor, ctxFor, defect, demoDeal, forceState, gap, newUser, refused, show } from "./_fixtures";
+import { A, CASTINGS, createDealFor, ctxFor, demoDeal, forceState, gap, newUser, refused, show } from "./_fixtures";
 /** Runs a write that may be refused; the test then reads the row to see whether it changed. */
 const attempt = (p: Promise<unknown>) => p.catch(() => undefined);
 
@@ -54,7 +54,7 @@ describe("Legal: signatures, immutability and the record", () => {
     expect(after!.body).toBe(ts!.body);
   }, 180_000);
 
-  defect("DEF-3d", "an accepted term sheet cannot be edited by platform staff either (the guard lets any platform session through)", async () => {
+  it("an accepted term sheet cannot be edited by platform staff either (fixed: DEF-3)", async () => {
     const [ts] = await getDb().select().from(termSheets).where(eq(termSheets.dealId, acceptedDeal.id));
     await attempt(withTenant(tenantOf(await ctxFor(A.structuring)), (tx) => tx.update(termSheets).set({ body: "Changed after acceptance" }).where(eq(termSheets.id, ts!.id))));
     const [after] = await getDb().select().from(termSheets).where(eq(termSheets.id, ts!.id));
@@ -69,14 +69,14 @@ describe("Legal: signatures, immutability and the record", () => {
     }
   });
 
-  defect("DEF-3", "a signed mandate letter cannot be altered in the database after signature", async () => {
+  it("a signed mandate letter cannot be altered in the database after signature (fixed: DEF-3)", async () => {
     const id = await signedLetter();
     await attempt(withTenant(tenantOf(await ctxFor(A.rm)), (tx) => tx.update(mandateLetters).set({ signedName: "Someone Else" }).where(eq(mandateLetters.id, id))));
     const [after] = await getDb().select().from(mandateLetters).where(eq(mandateLetters.id, id));
     expect(after!.signedName).toBe("Owner Signatory");
   });
 
-  defect("DEF-3b", "an accepted referral agreement cannot be altered in the database after acceptance", async () => {
+  it("an accepted referral agreement cannot be altered in the database after acceptance (fixed: DEF-3)", async () => {
     const pr = await onboardPartner(await ctxFor(A.admin), { newOrgName: "Legal Test CA (synthetic)", feeBps: 25 });
     const user = await newUser(pr.orgId, "partner_user", "Legal Partner");
     const [ag] = await getDb().select().from(referralAgreements).where(eq(referralAgreements.partnerId, pr.id));
@@ -86,7 +86,7 @@ describe("Legal: signatures, immutability and the record", () => {
     expect(after!.feeBps).toBe(25);
   });
 
-  defect("DEF-3c", "a signed lender agreement cannot be altered in the database after signature", async () => {
+  it("a signed lender agreement cannot be altered in the database after signature (fixed: DEF-3)", async () => {
     const [ag] = await getDb().select().from(lenderAgreements).where(eq(lenderAgreements.status, "signed")).limit(1);
     expect(ag).toBeDefined();
     await attempt(withTenant(tenantOf(await ctxFor(A.structuring)), (tx) => tx.update(lenderAgreements).set({ feeBps: 1 }).where(eq(lenderAgreements.id, ag!.id))));

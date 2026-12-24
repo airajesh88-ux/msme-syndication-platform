@@ -225,7 +225,7 @@ consent register; incident runbook naming CERT-In and the DPDP Board.
 ## Defects the role testers found
 
 Running the suites turned up five places where the platform claims a behaviour and does not deliver
-it. Each fix is small; they top the ranked list. Details and evidence are in
+it. All five were fixed on 24 December. Details and evidence are in
 [TEST_REPORT.md](TEST_REPORT.md).
 
 | ID | Defect | Roles | Severity |

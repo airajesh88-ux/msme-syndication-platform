@@ -10,7 +10,7 @@ import * as core from "@msme/core";
 import { approvePayout, clearException, createDeal, myGrievances, raiseGrievance, searchAudit, setUserStatus, transitionDeal, verifyChainNow } from "@msme/core";
 import { auditEvents, closeDb, devOutbox, getDb, memoDecisions, workflowTransitions, workflowInstances } from "@msme/db";
 import { ROLES } from "@msme/authz";
-import { A, CASTINGS, ctxFor, defect, demoDeal, gap, orgId, refused, show, userId } from "./_fixtures";
+import { A, CASTINGS, ctxFor, demoDeal, gap, orgId, refused, show, userId } from "./_fixtures";
 
 afterAll(() => closeDb());
 
@@ -64,7 +64,7 @@ describe("Regulator: the record, accountability and fair treatment", () => {
     expect(mine.find((x) => x.id === g.id)?.dueAt).toBeTruthy();
   });
 
-  defect("DEF-5", "risk and compliance is told when a borrower raises a complaint (the notice is dropped: the borrower's session cannot see staff accounts)", async () => {
+  it("risk and compliance is told when a borrower raises a complaint (fixed: DEF-5)", async () => {
     const g = await raiseGrievance(await ctxFor(A.owner), { category: "conduct", description: "Second sample complaint to check the notice (synthetic)." });
     const mail = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.risk)).orderBy(desc(devOutbox.createdAt)).limit(5);
     expect(show(mail)).toContain(g.ref);

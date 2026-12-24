@@ -36,3 +36,4 @@
 ## Role-based review (24 Dec 2026)
 - Eleven business roles reviewed the PoC; gaps in `docs/review/ROLE_REVIEW.md`, ranked in `docs/review/ENHANCEMENTS.md`.
 - One test suite per role in `packages/auth/test/roles/` (119 cases: 61 pass, 49 known gaps, 9 defect cases covering 5 defects); results in `docs/review/TEST_REPORT.md`.
+- Defects DEF-1 to DEF-5 fixed (migration 0025 for write-once signed records and staff notices; exception raiser recorded; reconciliation KRI; unreleased answers hidden from lenders).
