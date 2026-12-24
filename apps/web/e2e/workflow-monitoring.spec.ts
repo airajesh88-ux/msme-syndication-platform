@@ -32,7 +32,8 @@ test("the portfolio analyst sees the breach and cannot release its own report; t
   await signInFresh(page, "head@arranger.example.test");
   await page.goto(`/staff/deals/${id}/monitoring`);
   await page.getByRole("button", { name: "Release to lenders" }).click();
-  await expect(page.getByText("Report released to the funding lenders.")).toBeVisible({ timeout: 15_000 });
+  // The release form goes once the report is released, so check the row rather than the form's message.
+  await expect(page.getByRole("row").filter({ hasText: "2026-Q2" }).filter({ hasText: "Prakash Portfolio" })).toContainText("Released", { timeout: 15_000 });
 
   await signInFresh(page, "lender.credit@bank.example.test");
   await page.goto("/lender/portfolio");
