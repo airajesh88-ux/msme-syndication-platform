@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
-import type { StorageAdapter } from "@msme/adapters";
+import { vercelBlobClient, type BlobClient, type StorageAdapter } from "@msme/adapters";
 import { fileBlobs, SYSTEM_CONTEXT, withTenant } from "@msme/db";
 import { getErrorReporter } from "../adapters";
 
@@ -40,12 +40,6 @@ export class DatabaseStorageAdapter implements StorageAdapter {
   }
 }
 
-/** The part of the @vercel/blob SDK this adapter uses; injected in tests. */
-export interface BlobClient {
-  put(pathname: string, body: Buffer, opts: { access: "private"; contentType: string; addRandomSuffix: false; allowOverwrite: false }): Promise<unknown>;
-  get(pathname: string, opts: { access: "private"; useCache: false }): Promise<{ statusCode: number; stream: ReadableStream<Uint8Array> | null } | null>;
-}
-
 async function readAll(stream: ReadableStream<Uint8Array>) {
   const chunks: Uint8Array[] = [];
   const reader = stream.getReader();
@@ -67,7 +61,7 @@ export class VercelBlobStorageAdapter implements StorageAdapter {
   private client: Promise<BlobClient>;
   private db = new DatabaseStorageAdapter();
   constructor(client?: BlobClient) {
-    this.client = client ? Promise.resolve(client) : import("@vercel/blob").then((m) => ({ put: m.put, get: m.get }) as unknown as BlobClient);
+    this.client = Promise.resolve(client ?? vercelBlobClient());
   }
   async put(key: string, body: Uint8Array, opts: { contentType?: string; writeOnce?: boolean } = {}) {
     const sha256 = sha(body);

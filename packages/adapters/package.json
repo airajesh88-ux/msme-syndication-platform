@@ -3,7 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc --noEmit -p .", "lint": "eslint src test", "test": "vitest run --passWithNoTests" },
-  "dependencies": { "@msme/config": "workspace:*" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint src test",
+    "test": "vitest run --passWithNoTests",
+    "blob-smoke": "tsx scripts/blob-smoke.ts"
+  },
+  "dependencies": {
+    "@msme/config": "workspace:*",
+    "@vercel/blob": "2.9.0"
+  }
 }

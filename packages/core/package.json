@@ -9,8 +9,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint src test",
-    "test": "vitest run --passWithNoTests",
-    "blob-smoke": "tsx scripts/blob-smoke.ts"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@msme/adapters": "workspace:*",
@@ -18,7 +17,6 @@
     "@msme/authz": "workspace:*",
     "@msme/config": "workspace:*",
     "@msme/db": "workspace:*",
-    "@vercel/blob": "2.9.0",
     "drizzle-orm": "0.45.4",
     "uuidv7": "1.2.1",
     "zod": "4.6.7"

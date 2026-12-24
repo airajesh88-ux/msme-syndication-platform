@@ -9,7 +9,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { ageBucket, computeKris, createDeal, defineJob, kriDashboard, ragFor, runJob, setManager } from "@msme/core";
 import { SYSTEM_CONTEXT, authUser, closeDb, devOutbox, exceptions, getDb, jobRuns, reconBreaks, reconRuns, slaTimers, tasks, withTenant } from "@msme/db";
 import { loadEnv } from "@msme/config";
-import { A, CASTINGS, PLATFORM, ctxFor, gap, newUser, orgId } from "./_fixtures";
+import { A, CASTINGS, PLATFORM, ctxFor, newUser, orgId } from "./_fixtures";
 
 afterAll(() => closeDb());
 

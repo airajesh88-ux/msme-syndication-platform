@@ -6,3 +6,4 @@ export * from "./data";
 export * from "./pdf";
 export * from "./sources";
 export * from "./sentry";
+export * from "./blob";

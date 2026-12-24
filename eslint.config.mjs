@@ -13,4 +13,6 @@ export default tseslint.config(
       ],
     },
   },
+  // Vendor SDKs live in the adapters package only.
+  { files: ["packages/adapters/**"], rules: { "no-restricted-imports": "off" } },
 );

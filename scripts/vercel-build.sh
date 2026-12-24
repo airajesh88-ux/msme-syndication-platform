@@ -32,7 +32,7 @@ if [ "$ENVIRONMENT" = "production" ]; then
     DATABASE_URL="$MIGRATE_URL" pnpm --filter @msme/db env-marker record-production
     seed
   fi
-  pnpm --silent --filter @msme/core blob-smoke || true
+  pnpm --silent --filter @msme/adapters blob-smoke || true
 elif [ "$ENVIRONMENT" = "preview" ] && [ -n "$DATABASE_URL" ]; then
   # Staging and other previews: only on their own Neon branch, never on the production database.
   if [ -z "$BETTER_AUTH_SECRET" ] || [ -z "$FIELD_ENCRYPTION_KEY" ]; then
