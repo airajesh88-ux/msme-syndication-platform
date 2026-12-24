@@ -78,6 +78,7 @@ export const PERMISSIONS = {
   "nda.sign": { description: "Sign the non-disclosure agreement for a deal your organisation was offered", stepUp: true },
   "question.answer": { description: "Answer lender questions about your company's deal", stepUp: false },
   "term_sheet.accept": { description: "Accept the term sheet for your company's deal", stepUp: true },
+  "disbursement.confirm": { description: "Confirm your organisation's disbursement on a deal", stepUp: true },
   "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
 
@@ -155,9 +156,9 @@ export const ROLES = {
   },
   lender_admin: {
     orgType: "lender", name: "Lender admin", description: "Manages own lender organisation and profile", privileged: true,
-    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "nda.sign", "task.view"],
+    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "nda.sign", "disbursement.confirm", "task.view"],
   },
-  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "nda.sign", "task.view"] },
+  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "nda.sign", "disbursement.confirm", "task.view"] },
   lender_viewer: { orgType: "lender", name: "Lender viewer", description: "Read-only deal room access", privileged: false, readOnly: true, permissions: ["deal_room.view", "lender.profile.view", "task.view"] },
   borrower_admin: {
     orgType: "borrower", name: "Borrower admin", description: "Manages own company users, consents and documents", privileged: true,

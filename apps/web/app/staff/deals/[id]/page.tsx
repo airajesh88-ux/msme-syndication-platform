@@ -43,6 +43,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           {showOnboarding && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/data`}>Data and cross-checks</Link>}
           {showOnboarding && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/underwriting`}>Underwriting</Link>}
           {["approved", "outreach", "lender_review", "term_sheet_signed", "closing", "disbursed", "monitoring", "renewal_due", "dropped_by_lenders"].includes(d.wf.state) && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/room`}>Matching and deal room</Link>}
+          {["term_sheet_signed", "closing", "disbursed", "monitoring", "renewal_due", "closed"].includes(d.wf.state) && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/closing`}>Closing and fees</Link>}
           {showMemo && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/memo`}>Credit memo</Link>}
         </div>
         <Card>

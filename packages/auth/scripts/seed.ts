@@ -97,6 +97,7 @@ export const SEED_USERS: { email: string; name: string; org: string; role: RoleK
   { email: "structuring@arranger.example.test", name: "Sonal Structuring", org: "platform", role: "structuring_lead" },
   { email: "portfolio@arranger.example.test", name: "Prakash Portfolio", org: "platform", role: "portfolio_analyst" },
   { email: "finance@arranger.example.test", name: "Farah Finance", org: "platform", role: "finance_ops" },
+  { email: "finance2@arranger.example.test", name: "Feroz Finance", org: "platform", role: "finance_ops" },
   { email: "risk@arranger.example.test", name: "Rekha Risk", org: "platform", role: "risk_compliance" },
   { email: "auditor@arranger.example.test", name: "Arun Auditor", org: "platform", role: "auditor" },
   { email: "support@arranger.example.test", name: "Sunil Support", org: "platform", role: "support" },

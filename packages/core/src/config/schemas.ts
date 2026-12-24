@@ -79,6 +79,14 @@ export const CONFIG_SCHEMAS = {
   pillars: pillarsSchema,
   scorecard: scorecardSchema,
   scorecard_challenger: z.object({ enabled: z.boolean(), scorecard: scorecardSchema }).strict(),
+  finance_rules: z
+    .object({
+      invoice_due_days: z.number().int().min(1).max(120),
+      tds_bps: z.number().int().min(0).max(3000),
+      payout_dual_approval_above_paise: paise,
+      penny_name_match_pct: z.number().int().min(50).max(100),
+    })
+    .strict(),
   credit_policy: z
     .object({
       min_dscr: z.number().min(0).max(10),
@@ -290,6 +298,13 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     category: "Credit policy",
     schemaName: "scorecard_challenger",
     initial: { enabled: true, scorecard: CHALLENGER_SCORECARD },
+  },
+  {
+    key: "finance.rules",
+    description: "Invoice due days, tax deducted at source on referral fees, the payout size that needs two approvers, and the name match a penny drop needs",
+    category: "Fees",
+    schemaName: "finance_rules",
+    initial: { invoice_due_days: 15, tds_bps: 200, payout_dual_approval_above_paise: "10000000", penny_name_match_pct: 80 },
   },
   {
     key: "credit.policy",

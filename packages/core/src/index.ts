@@ -34,3 +34,4 @@ export * from "./data";
 export * from "./underwriting";
 export * from "./memo";
 export * from "./dealroom";
+export * from "./finance";

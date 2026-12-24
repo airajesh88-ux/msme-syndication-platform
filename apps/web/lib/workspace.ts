@@ -9,6 +9,7 @@ export function workspaceLinks(p: Principal) {
     if (has("deal.view")) out.push({ key: "deals", href: "/staff/deals", label: "Deals" });
     if (has("partner.manage")) out.push({ key: "partners", href: "/staff/partners", label: "Partners" });
     if (has("lender.view")) out.push({ key: "lenders", href: "/staff/lenders", label: "Lenders" });
+    if (has("invoice.manage")) out.push({ key: "finance", href: "/staff/finance", label: "Finance" });
   }
   if (p.activeOrgType === "lender" && has("lender.profile.view")) {
     out.push({ key: "onboarding", href: "/lender/onboarding", label: "Onboarding" });
@@ -22,6 +23,7 @@ export function workspaceLinks(p: Principal) {
     if (has("document.upload")) out.push({ key: "documents", href: "/borrower/documents", label: "Documents" });
     if (has("document.sign")) out.push({ key: "mandates", href: "/borrower/mandates", label: "Mandate letters" });
     if (has("lender_list.approve") || has("question.answer")) out.push({ key: "lenders", href: "/borrower/lenders", label: "Lenders" });
+    if (admin || has("question.answer")) out.push({ key: "invoices", href: "/borrower/invoices", label: "Closing and invoices" });
   }
   if (has("task.view")) out.push({ key: "tasks", href: "/tasks", label: "Tasks" });
   return out;

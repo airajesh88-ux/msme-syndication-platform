@@ -161,5 +161,5 @@ defineJob("controls.kri_snapshot", "Measure key risk indicators; raise an except
 });
 
 /** Daily run used by the PoC's single cron: every scheduled control in one go. */
-export const DAILY_JOBS = ["audit.verify_chain", "workflow.sla_check", "consents.expire", "documents.scan_pending", "documents.reminders", "controls.exception_ageing", "controls.kri_snapshot"] as const;
+export const DAILY_JOBS = ["audit.verify_chain", "workflow.sla_check", "consents.expire", "documents.scan_pending", "documents.reminders", "controls.exception_ageing", "controls.kri_snapshot", "finance.reconcile"] as const;
 

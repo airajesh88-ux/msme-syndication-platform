@@ -15,6 +15,7 @@ import {
   claimTask,
   clearException,
   completeTask,
+  confirmDisbursement,
   createDeal,
   DEAL_STATES,
   DEFAULT_SECTIONS,
@@ -116,6 +117,12 @@ async function finishRequired(dealId: string) {
     await allocate(await ctx(E.structuring), { dealId, allocations: [{ commitmentId: c!.id, amountRupees: String(deal!.amountPaise / 100n) }] });
     const ts = await issueTermSheet(await ctx(E.structuring), dealId);
     await acceptTermSheet(await ctx(E.borrowerAdmin), { termSheetId: ts.id, fullName: "Bala Borrower", confirm: true });
+    done += 1;
+  }
+  if (state === "closing") {
+    // Disbursed waits for every lender's confirmation of its allocated share.
+    const [c] = await getDb().select().from(commitments).where(eq(commitments.dealId, dealId));
+    await confirmDisbursement(await ctx(E.lender), { dealId, amountRupees: String(c!.allocatedPaise! / 100n), disbursedOn: new Date().toISOString().slice(0, 10), reference: "UTR-TEST-0001" });
     done += 1;
   }
   if (state === "qualified") {

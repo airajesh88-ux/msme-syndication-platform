@@ -141,6 +141,20 @@
       "when": 1798092494599,
       "tag": "0019_dealroom_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798093439354,
+      "tag": "0020_finance",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798093440106,
+      "tag": "0021_finance_rls",
+      "breakpoints": true
     }
   ]
 }

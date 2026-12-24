@@ -1,11 +1,12 @@
 import { and, eq } from "drizzle-orm";
-import { addCollateral, completeTask, createDeal, decideLender, DEFAULT_SECTIONS, loadPrincipal, runMatching, runScorecards, saveMemo, saveStatement, sendMandateLetter, sendTeasers, setDealTerms, shortlistLenders, signMandateLetter, transitionDeal, type RequestContext } from "@msme/core";
-import { authUser, dealLenders, deals, getDb, lenders, organizations, tasks, workflowInstances } from "@msme/db";
+import { addClosingCondition, addCollateral, allocate, acceptTermSheet, closeClosingCondition, completeTask, createDeal, decideLender, issueTermSheet, signNda, submitCommitment, DEFAULT_SECTIONS, loadPrincipal, runMatching, runScorecards, saveMemo, saveStatement, sendMandateLetter, sendTeasers, setDealTerms, shortlistLenders, signMandateLetter, transitionDeal, type RequestContext } from "@msme/core";
+import { authUser, commitments, dealLenders, deals, getDb, lenders, organizations, tasks, workflowInstances } from "@msme/db";
 import { completeDemoOnboarding } from "./demo-onboarding";
 
 const WORKER: Record<string, string> = {
   relationship_manager: "rm@arranger.example.test",
   credit_analyst: "analyst@arranger.example.test",
+  structuring_lead: "structuring@arranger.example.test",
   borrower_admin: "owner@castings.example.test",
   borrower_finance: "accounts@castings.example.test",
 };
@@ -41,6 +42,7 @@ export async function seedMemoDemo() {
     { name: "Plant modernisation (synthetic)", amountRupees: 40_000_000, collateral: 70_000_000 },
     { name: "Foundry expansion (synthetic)", amountRupees: 75_000_000, collateral: 110_000_000 },
     { name: "Press line upgrade (synthetic)", amountRupees: 30_000_000, collateral: 70_000_000, toRoom: true },
+    { name: "Paint shop automation (synthetic)", amountRupees: 35_000_000, collateral: 80_000_000, toRoom: true, toClosing: true },
   ]) {
     const [exists] = await db.select({ id: deals.id }).from(deals).where(eq(deals.name, d.name));
     if (exists) continue;
@@ -83,6 +85,27 @@ export async function seedMemoDemo() {
         const [dl] = await db.select().from(dealLenders).where(and(eq(dealLenders.dealId, deal.id), eq(dealLenders.lenderId, bank.id)));
         await decideLender(await ctxOf("owner@castings.example.test"), { dealLenderId: dl!.id, decision: "approve" });
         await sendTeasers(s, deal.id);
+        if (d.toClosing) {
+          // Demo Bank signs, commits the whole loan, is allocated; the borrower accepts the term sheet; the deal reaches closing.
+          await signNda(await ctxOf("lender.admin@bank.example.test"), { dealLenderId: dl!.id, fullName: "Leela Lender", confirm: true });
+          await submitCommitment(await ctxOf("lender.credit@bank.example.test"), { dealId: deal.id, amountRupees: d.amountRupees, ratePct: 10.75, tenorMonths: 60, status: "firm", conditions: "First charge over the paint shop equipment" });
+          const [c] = await db.select().from(commitments).where(eq(commitments.dealId, deal.id));
+          await allocate(s, { dealId: deal.id, allocations: [{ commitmentId: c!.id, amountRupees: d.amountRupees }] });
+          const ts = await issueTermSheet(s, deal.id);
+          await acceptTermSheet(await ctxOf("owner@castings.example.test"), { termSheetId: ts.id, fullName: "Sample signatory", confirm: true });
+          for (const to of ["outreach", "lender_review", "term_sheet_signed", "closing"]) {
+            const [wf] = await db.select().from(workflowInstances).where(eq(workflowInstances.entityId, deal.id));
+            const open = await db.select().from(tasks).where(and(eq(tasks.dealId, deal.id), eq(tasks.workflowState, wf!.state), eq(tasks.status, "open"), eq(tasks.required, true)));
+            for (const t of open) {
+              const who = WORKER[t.assigneeRole];
+              if (who) await completeTask(await ctxOf(who), { taskId: t.id, note: "Sample data" });
+            }
+            await transitionDeal(s, { dealId: deal.id, to });
+          }
+          const met = await addClosingCondition(s, { dealId: deal.id, title: "Charge over the paint shop equipment registered", ownerParty: "borrower" });
+          await closeClosingCondition(s, { conditionId: met.id, status: "met", note: "Registration copy on file (synthetic)" });
+          await addClosingCondition(s, { dealId: deal.id, title: "Insurance endorsed in the lender's favour", ownerParty: "borrower", dueOn: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10) });
+        }
       }
     }
     made++;

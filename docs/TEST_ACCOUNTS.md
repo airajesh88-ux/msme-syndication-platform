@@ -16,7 +16,7 @@ without one. Borrower users can also ask for an emailed one-time code.
 | head@arranger.example.test | Credit head | Staff workspace | Configuration, Approvals (own proposals), controls hub; can override a stage rule with a reason |
 | rm@arranger.example.test | Relationship manager | Staff workspace | Invitations (borrower companies only) |
 | support@arranger.example.test | Support | Staff workspace | Users, Organisations (view only) |
-| analyst@ / officer@ / committee@ / structuring@ / portfolio@ / finance@arranger.example.test | Credit, structuring, portfolio and finance staff | Staff workspace | Deals and Tasks; the credit officer also sees the controls hub and clears exceptions; finance sees Tasks only |
+| analyst@ / officer@ / committee@ / structuring@ / portfolio@ / finance@ / finance2@arranger.example.test | Credit, structuring, portfolio and finance staff | Staff workspace | Deals and Tasks; the credit officer also sees the controls hub and clears exceptions; the two finance users have Finance (one makes, the other checks) |
 | lender.admin@bank.example.test | Lender admin, Demo Bank | Lender portal | Team invitations for own bank |
 | lender.credit@bank.example.test | Lender credit, Demo Bank | Lender portal | None |
 | lender.admin@nbfc.example.test | Lender admin, Demo NBFC | Lender portal | Team invitations for own NBFC |
@@ -78,3 +78,12 @@ without one. Borrower users can also ask for an emailed one-time code.
     commitment; as accounts@castings, answer it under Lenders; as structuring, release the answer,
     allocate the commitment and issue the term sheet; as owner@castings, accept it under Lenders.
     After you approve Plant modernisation (scenario 14), run matching on it from its deal room page.
+16. Closing and fees: "Paint shop automation" is at closing with one condition open. As
+    structuring@arranger, open it, then Closing and fees, and mark the insurance condition met. As
+    lender.credit@bank, open the deal under Opportunities and confirm the disbursement of ₹3.5 crore:
+    the fee invoice (₹3,50,000 plus 18% GST) is raised at once. As finance@arranger, open Finance and
+    record the receipt; as owner@castings, see it under Closing and invoices. For payouts: as
+    finance@arranger add a payee and a bank account (an account ending 0000 fails the name match);
+    as finance2@arranger record the call-back. A payout to a partner needs a deal that came from the
+    partner's lead and is fully disbursed; whoever creates it, or added the bank account, cannot
+    approve it. Run the reconciliation from Finance.

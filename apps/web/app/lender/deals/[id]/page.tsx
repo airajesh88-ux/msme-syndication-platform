@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { DomainError, lenderDealRoom } from "@msme/core";
+import { DomainError, lenderClosing, lenderDealRoom } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { askAction, commitAction } from "../actions";
+import { askAction, commitAction, disburseAction } from "../actions";
 
 export default async function LenderRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await requireSession();
@@ -24,6 +24,8 @@ export default async function LenderRoomPage({ params }: { params: Promise<{ id:
     );
   }
   const canAct = hasPermissionInActiveOrg(s.principal, "commitment.make");
+  const closing = await lenderClosing(s.ctx, id);
+  const canConfirm = hasPermissionInActiveOrg(s.principal, "disbursement.confirm");
   const c = room.commitment;
   const hidden = <input type="hidden" name="dealId" value={id} />;
   return (
@@ -60,6 +62,21 @@ export default async function LenderRoomPage({ params }: { params: Promise<{ id:
             </ActionForm>
           )}
         </Card>
+        {(closing.conditions.length > 0 || closing.allocatedPaise) && (
+          <Card title="Closing">
+            {closing.conditions.length > 0 && <ul className="mb-2 list-disc pl-5 text-sm">{closing.conditions.map((c) => <li key={c.id}>{c.title}: {c.status}{c.dueOn ? `, due ${c.dueOn}` : ""}</li>)}</ul>}
+            {closing.confirmed ? (
+              <p className="text-sm">You confirmed disbursing {fmtPaise(closing.confirmed.amountPaise)} on {closing.confirmed.disbursedOn} (reference {closing.confirmed.reference}).</p>
+            ) : closing.allocatedPaise && closing.state === "closing" && canConfirm ? (
+              <ActionForm action={disburseAction} submit="Confirm disbursement" className="grid gap-3 md:grid-cols-3">
+                {hidden}
+                <Field label="Amount disbursed (₹)"><input name="amountRupees" required defaultValue={String(closing.allocatedPaise / 100n)} className={inputCls} /></Field>
+                <Field label="Date"><input type="date" name="disbursedOn" required className={inputCls} /></Field>
+                <Field label="Bank reference (UTR)"><input name="reference" required minLength={4} className={inputCls} /></Field>
+              </ActionForm>
+            ) : closing.allocatedPaise ? <p className="text-sm text-slate-600">Your allocation is {fmtPaise(closing.allocatedPaise)}. You confirm the disbursement here once the deal is at closing.</p> : null}
+          </Card>
+        )}
         {room.termSheets.map((t) => (
           <Card key={t.id} title={`Term sheet, version ${t.versionNo}`}>
             <pre className="whitespace-pre-wrap text-xs">{t.body}</pre>
