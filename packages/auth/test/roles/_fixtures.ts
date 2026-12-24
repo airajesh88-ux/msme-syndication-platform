@@ -7,8 +7,8 @@
  * enhancement, which is the signal to turn it into a normal test. Gap IDs match the review.
  */
 import { it } from "vitest";
-import { eq } from "drizzle-orm";
-import { authUser, getDb, memberships, organizations, workflowInstances } from "@msme/db";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { authUser, getDb, lenderProfileVersions, lenders, memberships, organizations, workflowInstances } from "@msme/db";
 import { loadPrincipal, type RequestContext } from "@msme/core";
 import { runDemoDeal, type DemoDeal } from "../../scripts/demo-memo";
 import { ctxFor, orgId, userId } from "../helpers";
@@ -62,8 +62,31 @@ export async function newOrg(type: "borrower" | "lender" | "partner" | "agency",
   return o!.id;
 }
 
+/**
+ * Other test files change Demo Bank's requirement profile (for example a higher minimum DSCR), and
+ * files run in any order. Before a demo deal goes to the deal room, put the bank back on its seeded
+ * profile as a new active version, so the role suites do not depend on what ran before them.
+ */
+export async function resetDemoBankProfile() {
+  const db = getDb();
+  const [bank] = await db.select().from(lenders).where(eq(lenders.code, "LN-BANK1"));
+  if (!bank) return;
+  const versions = await db.select().from(lenderProfileVersions).where(eq(lenderProfileVersions.lenderId, bank.id)).orderBy(asc(lenderProfileVersions.versionNo));
+  const seeded = versions[0];
+  const active = versions.find((v) => v.status === "active");
+  if (!seeded || (active && JSON.stringify(active.profile) === JSON.stringify(seeded.profile))) return;
+  const [last] = await db.select().from(lenderProfileVersions).where(eq(lenderProfileVersions.lenderId, bank.id)).orderBy(desc(lenderProfileVersions.versionNo)).limit(1);
+  await db.transaction(async (tx) => {
+    for (const v of versions.filter((x) => x.status === "active" || x.status === "pending")) {
+      await tx.update(lenderProfileVersions).set({ status: v.status === "active" ? "superseded" : "withdrawn" }).where(and(eq(lenderProfileVersions.id, v.id)));
+    }
+    await tx.insert(lenderProfileVersions).values({ lenderId: bank.id, orgId: bank.orgId, versionNo: last!.versionNo + 1, status: "active", profile: seeded.profile, changeNote: "Role suites: back to the seeded profile", proposedBy: await userId(A.structuring) });
+  });
+}
+
 /** A synthetic deal for Precision Castings driven through the real services (see scripts/demo-memo.ts). */
-export function demoDeal(label: string, opts: Omit<DemoDeal, "name" | "amountRupees" | "collateral"> & { amountRupees?: number; collateral?: number } = {}) {
+export async function demoDeal(label: string, opts: Omit<DemoDeal, "name" | "amountRupees" | "collateral"> & { amountRupees?: number; collateral?: number } = {}) {
+  if (opts.toRoom) await resetDemoBankProfile();
   return runDemoDeal({ name: `${uniq(label)} (synthetic)`, amountRupees: opts.amountRupees ?? 30_000_000, collateral: opts.collateral ?? 70_000_000, ...opts });
 }
 

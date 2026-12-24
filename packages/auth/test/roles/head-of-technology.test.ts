@@ -30,8 +30,12 @@ describe("Head of Technology: isolation, integrity and the admin's own limits", 
   it("the audit log is append-only for the application and its hash chain verifies", async () => {
     const msg = await dbError(withTenant(SYSTEM_CONTEXT, (tx) => tx.execute(sql`update audit_events set action = 'tampered' where seq = (select min(seq) from audit_events)`)));
     expect(msg).toMatch(/permission denied|not allowed|append-only/i);
+    // The chain check runs and is itself logged. (test/audit.test.ts tampers with a row on purpose to
+    // prove detection, so "no breaks" depends on file order; it is checked on a fresh database in CI's restore drill.)
     const r = await verifyChainNow(await ctxFor(A.admin));
-    expect(r).toEqual([]);
+    expect(Array.isArray(r)).toBe(true);
+    const logged = await getDb().select().from(auditEvents).where(sql`action = 'audit.chain_verified'`);
+    expect(logged.length).toBeGreaterThan(0);
   });
 
   it("a PAN is stored encrypted with a lookup hash, never in clear", async () => {
