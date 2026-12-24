@@ -5,9 +5,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, desc, eq } from "drizzle-orm";
-import * as core from "@msme/core";
-import { answerQuestion, askQuestion, downloadRoomItem, lenderDealRoom, lenderOpportunities, releaseAnswer, shareInRoom, signNda, submitCommitment } from "@msme/core";
-import { closeDb, commitments, dealLenders, dealQuestions, dealViews, devOutbox, documents, getDb, lenders } from "@msme/db";
+import { answerQuestion, askQuestion, decideWaiver, downloadRoomItem, exportDealPack, lenderDealRoom, lenderOpportunities, lenderWaivers, releaseAnswer, requestWaiver, shareInRoom, signNda, submitCommitment } from "@msme/core";
+import { closeDb, commitments, dealLenders, dealQuestions, dealViews, devOutbox, documents, getDb, lenders, monitoringAlerts } from "@msme/db";
 import { A, ctxFor, demoDeal, gap, newUser, refused, show } from "./_fixtures";
 
 afterAll(() => closeDb());
@@ -94,13 +93,30 @@ describe("Lender: access, the record and fair treatment", () => {
     expect(Buffer.from(file.bytes).toString("latin1")).toMatch(/Demo Bank/);
   });
 
-  gap("LEN-2", "the lender can export the deal pack in a structured format for its own systems", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.exportDealPack ?? c.lenderDealExport)).toBe("function");
+  it("the lender can export the deal pack in a structured format for its own systems, and the export is logged", async () => {
+    const pack = await exportDealPack(await ctxFor(A.bankCredit), dealId);
+    expect(pack).toMatchObject({ format: "msme-syndication.deal-pack", version: 1 });
+    expect(pack.deal.borrower).toContain("Precision Castings");
+    expect(typeof pack.deal.amountPaise).toBe("string");
+    expect(JSON.parse(JSON.stringify(pack)).deal.code).toBe(pack.deal.code);
+    const views = await getDb().select().from(dealViews).where(and(eq(dealViews.dealId, dealId), eq(dealViews.action, "export")));
+    expect(views.length).toBeGreaterThan(0);
+    await refused(exportDealPack(await ctxFor(A.nbfcAdmin), dealId), "NO_ACCESS", "NO_GRANT", "NO_PERMISSION");
   });
 
-  gap("LEN-4", "lenders on a deal can be asked for, and give, consent to a waiver on the record", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.requestLenderConsent ?? c.waiveCovenant)).toBe("function");
-  });
+  it("lenders on a deal are asked for consent to a waiver on the record, and one refusal keeps the breach open", async () => {
+    const d = await demoDeal("Lender waiver deal", { toRoom: true, toClosing: true, toMonitoring: true });
+    const [alert] = await getDb().select().from(monitoringAlerts).where(and(eq(monitoringAlerts.dealId, d.id), eq(monitoringAlerts.kind, "covenant_breach"), eq(monitoringAlerts.status, "open")));
+    const w = await requestWaiver(await ctxFor(A.portfolio), { alertId: alert!.id, reason: "Ask to waive a one-quarter DSCR dip after a factory shutdown (synthetic)" });
+    const asked = await lenderWaivers(await ctxFor(A.bankCredit));
+    expect(asked.find((x) => x.waiverId === w.id)).toMatchObject({ myDecision: "pending", status: "awaiting_lenders" });
+    await refused(decideWaiver(await ctxFor(A.bankCredit), { waiverId: w.id, decision: "refuse" }), "REASON_REQUIRED");
+    const viewer = await newUser(bankOrg, "lender_viewer", "Waiver Viewer");
+    await refused(decideWaiver(viewer, { waiverId: w.id, decision: "consent" }), "NO_PERMISSION", "READ_ONLY");
+    const r = await decideWaiver(await ctxFor(A.bankCredit), { waiverId: w.id, decision: "refuse", note: "Second dip this year; we want a cure plan first" });
+    expect(r.status).toBe("refused");
+    const [after] = await getDb().select().from(monitoringAlerts).where(eq(monitoringAlerts.id, alert!.id));
+    expect(after!.status).toBe("open");
+    await refused(decideWaiver(await ctxFor(A.bankCredit), { waiverId: w.id, decision: "consent" }), "DECIDED");
+  }, 240_000);
 });

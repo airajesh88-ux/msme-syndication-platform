@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { addCovenant, addStandardCovenants, closeAlert, prepareLenderReport, releaseLenderReport, setWatchlist } from "@msme/core";
+import { addCovenant, addStandardCovenants, closeAlert, prepareLenderReport, releaseLenderReport, requestWaiver, setWatchlist } from "@msme/core";
 import { runAction, str } from "@/lib/actions";
 
 const done = <T,>(id: string, r: T & { ok: boolean }) => {
@@ -30,4 +30,9 @@ export async function prepareReportAction(_: unknown, fd: FormData) {
 export async function releaseReportAction(_: unknown, fd: FormData) {
   const id = str(fd, "dealId");
   return done(id, await runAction((ctx) => releaseLenderReport(ctx, str(fd, "reportId")), "Report released to the funding lenders."));
+}
+
+export async function waiverAction(_: unknown, fd: FormData) {
+  const id = str(fd, "dealId");
+  return done(id, await runAction((ctx) => requestWaiver(ctx, { alertId: str(fd, "alertId"), reason: str(fd, "reason") }), "Waiver request sent to the funding lenders."));
 }

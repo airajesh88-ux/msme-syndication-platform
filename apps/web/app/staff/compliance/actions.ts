@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { checkPartner, placeLegalHold, releaseLegalHold, reviewScreening, screenBorrower, updateDataRequest, updateGrievance } from "@msme/core";
+import { checkPartner, placeLegalHold, releaseLegalHold, reviewScreening, reviewVendor, screenBorrower, updateDataRequest, updateGrievance } from "@msme/core";
 import { runAction, str } from "@/lib/actions";
 
 const done = <T,>(r: T & { ok: boolean }) => {
@@ -39,6 +39,12 @@ export async function holdAction(_: unknown, fd: FormData) {
 
 export async function releaseHoldAction(_: unknown, fd: FormData) {
   const r = await runAction((ctx) => releaseLegalHold(ctx, { holdId: str(fd, "holdId"), note: str(fd, "note") }), "Legal hold released");
+  if (r.ok) revalidatePath("/staff/compliance");
+  return r;
+}
+
+export async function vendorAction(_: unknown, fd: FormData) {
+  const r = await runAction((ctx) => reviewVendor(ctx, { vendorId: str(fd, "vendorId"), dueDiligence: str(fd, "dueDiligence") as "done", contractSigned: fd.get("contractSigned") === "on", dpaSigned: fd.get("dpaSigned") === "on", lastReviewedOn: str(fd, "lastReviewedOn") || undefined, notes: str(fd, "notes") || undefined }), "Vendor review saved");
   if (r.ok) revalidatePath("/staff/compliance");
   return r;
 }

@@ -6,8 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { and, desc, eq, sql } from "drizzle-orm";
-import * as core from "@msme/core";
-import { approvePayout, assignRole, inspectionPack, clearException, createDeal, loadPrincipal, myGrievances, raiseGrievance, searchAudit, setUserStatus, transitionDeal, verifyChainNow } from "@msme/core";
+import { approvePayout, assignRole, clearException, createDeal, inspectionPack, listVendors, loadPrincipal, myGrievances, raiseGrievance, reviewVendor, searchAudit, setUserStatus, transitionDeal, verifyChainNow } from "@msme/core";
 import { auditEvents, authUser, closeDb, devOutbox, getDb, memberships, memoDecisions, workflowTransitions, workflowInstances } from "@msme/db";
 import { ROLES } from "@msme/authz";
 import { A, CASTINGS, PLATFORM, ctxFor, demoDeal, gap, newUser, orgId, refused, show, userId } from "./_fixtures";
@@ -96,9 +95,16 @@ describe("Regulator: the record, accountability and fair treatment", () => {
     expect(ev).toBeDefined();
   });
 
-  gap("REG-6", "the arranger keeps a register of its vendors and data processors and their due diligence", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.listVendors ?? c.vendorRegister)).toBe("function");
+  it("the arranger keeps a register of its vendors and data processors and their due diligence", async () => {
+    const list = await listVendors(await ctxFor(A.auditor));
+    expect(list.map((v) => v.name)).toEqual(expect.arrayContaining(["Vercel", "Neon", "GitHub"]));
+    expect(list.find((v) => v.name === "Neon")!.dataLocation).toMatch(/United States/);
+    const neon = list.find((v) => v.name === "Neon")!;
+    await refused(reviewVendor(await ctxFor(A.auditor), { vendorId: neon.id, dueDiligence: "in_progress", contractSigned: false, dpaSigned: false }), "NO_PERMISSION", "READ_ONLY");
+    await refused(reviewVendor(await ctxFor(A.risk), { vendorId: neon.id, dueDiligence: "done", contractSigned: false, dpaSigned: false }), "REASON_REQUIRED");
+    await reviewVendor(await ctxFor(A.risk), { vendorId: neon.id, dueDiligence: "in_progress", contractSigned: false, dpaSigned: false, notes: "Security report requested (synthetic)" });
+    const [ev] = await getDb().select().from(auditEvents).where(and(eq(auditEvents.action, "vendor.reviewed"), eq(auditEvents.entityId, neon.id)));
+    expect(ev).toBeDefined();
   });
 
   it("an inspector role gives read-only access for a fixed period only", async () => {

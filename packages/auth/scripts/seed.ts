@@ -7,7 +7,7 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 import { ALL_PERMISSIONS, ALL_ROLES, PERMISSIONS, ROLES, seededPermissionsFor, type RoleKey } from "@msme/authz";
-import { completeTask, sendMandateLetter, signMandateLetter, CONFIG_ITEMS, CONTROL_REGISTER, createDeal, createLead, loadPrincipal, referralAgreementText, sha256, transitionDeal, type RequestContext } from "@msme/core";
+import { completeTask, sendMandateLetter, signMandateLetter, CONFIG_ITEMS, CONTROL_REGISTER, VENDOR_SEED, createDeal, createLead, loadPrincipal, referralAgreementText, sha256, transitionDeal, type RequestContext } from "@msme/core";
 import {
   authAccount,
   authUser,
@@ -28,6 +28,7 @@ import {
   workflowInstances,
   roles,
   type OrgType,
+  vendors,
 } from "@msme/db";
 import { getAuth } from "../src/auth";
 import { completeDemoOnboarding } from "./demo-onboarding";
@@ -69,6 +70,7 @@ export async function seedReference() {
     const v = { name: c.name, objective: c.objective, ownerRole: c.ownerRole, frequency: c.frequency, kind: c.kind, status: c.status, linkedJob: c.linkedJob ?? null, milestone: c.milestone ?? null };
     await db.insert(controls).values({ code: c.code, ...v }).onConflictDoUpdate({ target: controls.code, set: v });
   }
+  for (const v of VENDOR_SEED) await db.insert(vendors).values({ ...v }).onConflictDoNothing();
   for (const item of CONFIG_ITEMS) {
     await db.insert(configItems).values({ key: item.key, description: item.description, category: item.category, schemaName: item.schemaName }).onConflictDoNothing();
     const existing = await db.select().from(configVersions).where(eq(configVersions.key, item.key)).limit(1);

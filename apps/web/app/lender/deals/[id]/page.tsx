@@ -37,6 +37,7 @@ export default async function LenderRoomPage({ params }: { params: Promise<{ id:
           {room.items.length === 0 ? <p className="text-sm text-slate-600">Nothing shared yet.</p> : (
             <ul className="list-disc pl-5 text-sm">{room.items.map((i) => <li key={i.id}><a className="text-blue-700 underline" href={`/api/room/${i.id}`}>{i.title}</a>{i.kind === "information_memorandum" ? " (watermarked for you)" : ""}</li>)}</ul>
           )}
+          <p className="mt-2 text-sm"><a className="text-blue-700 underline" href={`/api/room-pack/${room.deal.id}`}>Download the deal pack (JSON)</a> for your own systems: terms, key figures, your commitment, term sheets and released answers. Each download is recorded.</p>
         </Card>
         <Card title="Questions and answers">
           {room.questions.length === 0 ? <p className="text-sm text-slate-600">No questions yet.</p> : (

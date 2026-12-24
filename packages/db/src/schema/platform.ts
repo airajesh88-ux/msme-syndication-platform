@@ -380,3 +380,30 @@ export const dataRequests = pgTable(
     check("data_requests_status_chk", sql`${t.status} in ('open','in_progress','completed','refused')`),
   ],
 );
+
+/** The arranger's register of vendors and data processors and their due diligence (role review REG-6). */
+export const vendors = pgTable(
+  "vendors",
+  {
+    id: id(),
+    name: text("name").notNull().unique(),
+    service: text("service").notNull(),
+    dataHeld: text("data_held").notNull(),
+    dataLocation: text("data_location").notNull(),
+    criticality: text("criticality").notNull().default("medium"), // high | medium | low
+    status: text("status").notNull().default("in_use"), // in_use | planned | retired
+    dueDiligence: text("due_diligence").notNull().default("not_started"), // not_started | in_progress | done
+    contractSigned: boolean("contract_signed").notNull().default(false),
+    dpaSigned: boolean("dpa_signed").notNull().default(false),
+    lastReviewedOn: text("last_reviewed_on"),
+    nextReviewOn: text("next_review_on"),
+    notes: text("notes"),
+    updatedBy: uuid("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("vendors_criticality_chk", sql`${t.criticality} in ('high','medium','low')`),
+    check("vendors_status_chk", sql`${t.status} in ('in_use','planned','retired')`),
+    check("vendors_dd_chk", sql`${t.dueDiligence} in ('not_started','in_progress','done')`),
+  ],
+);

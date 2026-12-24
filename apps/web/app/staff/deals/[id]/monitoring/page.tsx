@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { DomainError, METRIC_LABELS, monitoringView, STATE_LABELS, type DealState } from "@msme/core";
+import { dealWaivers, DomainError, METRIC_LABELS, monitoringView, STATE_LABELS, type DealState } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Badge, btnSecondaryCls, Card, Field, fmtDate, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { addCovenantAction, closeAlertAction, prepareReportAction, releaseReportAction, standardCovenantsAction, watchlistAction } from "./actions";
+import { addCovenantAction, closeAlertAction, prepareReportAction, releaseReportAction, standardCovenantsAction, waiverAction, watchlistAction } from "./actions";
 
 export default async function MonitoringPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await requireSession();
@@ -18,6 +18,7 @@ export default async function MonitoringPage({ params }: { params: Promise<{ id:
     throw e;
   });
   const manage = hasPermissionInActiveOrg(s.principal, "monitoring.manage");
+  const waivers = await dealWaivers(s.ctx, id);
   const prepare = hasPermissionInActiveOrg(s.principal, "report.prepare");
   const release = hasPermissionInActiveOrg(s.principal, "report.release");
   const hidden = <input type="hidden" name="dealId" value={id} />;
@@ -59,16 +60,37 @@ export default async function MonitoringPage({ params }: { params: Promise<{ id:
                   <td>{fmtDate(a.raisedAt)}</td><td>{a.title}</td>
                   <td>{a.status === "open" ? <Badge tone={a.severity === "high" ? "red" : "amber"}>Open</Badge> : <><Badge tone="green">Closed</Badge><div className="text-xs text-slate-500">{a.closedNote}</div></>}</td>
                   <td>{manage && a.status === "open" && (
-                    <ActionForm action={closeAlertAction} submit="Close" submitClassName={btnSecondaryCls} className="flex gap-2">
-                      {hidden}<input type="hidden" name="alertId" value={a.id} />
-                      <input name="note" required minLength={10} placeholder="What was done" aria-label="What was done" className={`${inputCls} w-56`} />
-                    </ActionForm>
+                    <div className="space-y-1">
+                      <ActionForm action={closeAlertAction} submit="Close" submitClassName={btnSecondaryCls} className="flex gap-2">
+                        {hidden}<input type="hidden" name="alertId" value={a.id} />
+                        <input name="note" required minLength={10} placeholder="What was done" aria-label="What was done" className={`${inputCls} w-56`} />
+                      </ActionForm>
+                      {a.kind === "covenant_breach" && !waivers.some((w) => w.alertId === a.id && w.status === "awaiting_lenders") && (
+                        <ActionForm action={waiverAction} submit="Ask lenders to waive" submitClassName={btnSecondaryCls} className="flex gap-2">
+                          {hidden}<input type="hidden" name="alertId" value={a.id} />
+                          <input name="reason" required minLength={30} placeholder="Why a waiver is proposed" aria-label="Why a waiver is proposed" className={`${inputCls} w-56`} />
+                        </ActionForm>
+                      )}
+                    </div>
                   )}</td>
                 </tr>
               ))}</tbody>
             </table>
           )}
         </Card>
+        {waivers.length > 0 && (
+          <Card title="Waiver requests">
+            <ul className="space-y-2 text-sm" data-testid="waivers">
+              {waivers.map((w) => (
+                <li key={w.id} className="rounded border border-slate-200 p-2">
+                  <div className="flex flex-wrap items-center gap-2"><Badge tone={w.status === "approved" ? "green" : w.status === "refused" ? "red" : "amber"}>{w.status.replace("_", " ")}</Badge><span className="text-slate-500">{fmtDate(w.requestedAt)}</span></div>
+                  <div className="text-xs text-slate-600">{w.reason}</div>
+                  <ul className="mt-1 text-xs">{w.answers.map((a, i) => <li key={i}>{a.lender}: {a.decision}{a.note ? ` (${a.note})` : ""}</li>)}</ul>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
         <Card title="Watchlist">
           <p className="text-sm">{v.watchlist ? `On the watchlist since ${fmtDate(v.watchlist.addedAt)}: ${v.watchlist.reason}. Review due ${v.watchlist.reviewDue}.` : "Not on the watchlist."}</p>
           {manage && (

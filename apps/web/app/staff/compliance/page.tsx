@@ -1,17 +1,19 @@
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { complianceView, DATA_REQUEST_KINDS } from "@msme/core";
+import { complianceView, DATA_REQUEST_KINDS, listVendors } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Badge, btnSecondaryCls, Card, fmtDate, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
-import { dataRequestAction, grievanceAction, holdAction, partnerCheckAction, releaseHoldAction, reviewAction, screenAction } from "./actions";
+import { dataRequestAction, grievanceAction, holdAction, partnerCheckAction, releaseHoldAction, reviewAction, screenAction, vendorAction } from "./actions";
 
 export default async function CompliancePage() {
   const s = await requireSession();
   const has = (p: string) => hasPermissionInActiveOrg(s.principal, p as never);
   if (s.principal.activeOrgType !== "platform" || !has("control.view")) notFound();
   const v = await complianceView(s.ctx);
+  const vendorList = await listVendors(s.ctx);
+  const controlManage = has("control.manage");
   const manage = has("grievance.manage");
   const run = has("screening.run");
   const review = has("screening.review");
@@ -93,6 +95,31 @@ export default async function CompliancePage() {
               <input name="reason" required minLength={20} placeholder="Why (dispute, notice, inquiry)" aria-label="Reason for the hold" className={`${inputCls} md:col-span-2`} />
             </ActionForm>
           )}
+        </Card>
+
+        <Card title="Vendors and data processors">
+          <p className="mb-2 text-sm text-slate-600">Who holds or processes data for the arranger, where, and the due diligence on each.</p>
+          <table data-testid="vendors">
+            <thead><tr><th>Vendor</th><th>Service and data</th><th>Where</th><th>Due diligence</th><th></th></tr></thead>
+            <tbody>{vendorList.map((x) => (
+              <tr key={x.id}>
+                <td><strong>{x.name}</strong><div className="text-xs text-slate-500">{x.status.replace("_", " ")}, {x.criticality} criticality</div></td>
+                <td className="max-w-xs text-xs">{x.service}. {x.dataHeld}</td>
+                <td className="text-xs">{x.dataLocation}</td>
+                <td><Badge tone={x.dueDiligence === "done" ? "green" : x.dueDiligence === "in_progress" ? "amber" : "red"}>{x.dueDiligence.replace("_", " ")}</Badge><div className="text-xs text-slate-500">Contract {x.contractSigned ? "signed" : "not signed"}; data processing terms {x.dpaSigned ? "signed" : "not signed"}{x.lastReviewedOn ? `; reviewed ${x.lastReviewedOn}` : ""}</div>{x.notes ? <div className="text-xs text-slate-500">{x.notes}</div> : null}</td>
+                <td>{controlManage && (
+                  <ActionForm action={vendorAction} submit="Save" submitClassName={btnSecondaryCls} className="flex flex-col gap-1">
+                    <input type="hidden" name="vendorId" value={x.id} />
+                    <select name="dueDiligence" defaultValue={x.dueDiligence} className={inputCls} aria-label="Due diligence"><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="done">Done</option></select>
+                    <label className="text-xs"><input type="checkbox" name="contractSigned" defaultChecked={x.contractSigned} /> Contract signed</label>
+                    <label className="text-xs"><input type="checkbox" name="dpaSigned" defaultChecked={x.dpaSigned} /> Data processing terms signed</label>
+                    <input type="date" name="lastReviewedOn" aria-label="Reviewed on" className={inputCls} />
+                    <input name="notes" placeholder="What was checked" aria-label="What was checked" className={`${inputCls} w-56`} />
+                  </ActionForm>
+                )}</td>
+              </tr>
+            ))}</tbody>
+          </table>
         </Card>
 
         <Card title="Referral partners: identity check and screening">

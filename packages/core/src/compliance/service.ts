@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, lt, ne } from "drizzle-orm";
 import { z } from "zod";
 import { writeAudit } from "@msme/audit";
-import { authUser, dataRequests, deals, devOutbox, leads, legalHolds, organizations, SYSTEM_CONTEXT, withTenant, workflowInstances, type Tx } from "@msme/db";
+import { authUser, dataRequests, deals, devOutbox, leads, legalHolds, organizations, SYSTEM_CONTEXT, vendors, withTenant, workflowInstances, type Tx } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
 import { act, actorOf, DomainError, read, type RequestContext } from "../context";
@@ -196,3 +196,43 @@ export async function dataRetentionTx(tx: Tx, now = new Date()) {
 }
 
 defineJob("data.retention", "Remove rejected leads' contact details after the retention period, list closed deals due for a records review, escalate late data-rights requests; skips legal holds (CMP-1)", (tx) => dataRetentionTx(tx));
+
+// ---------------------------------------------------------------- vendor register (REG-6)
+
+/** The vendors and processors the PoC actually runs on, plus the ones the production plan needs. Facts only; reviews are for compliance to record. */
+export const VENDOR_SEED = [
+  { name: "Vercel", service: "Hosting of the web application and its scheduled jobs", dataHeld: "All application traffic, including borrower and lender data in transit; server logs", dataLocation: "United States (region iad1)", criticality: "high", status: "in_use" },
+  { name: "Neon", service: "Managed PostgreSQL database", dataHeld: "All stored application data, including uploaded files in the proof of concept", dataLocation: "United States (AWS us-east)", criticality: "high", status: "in_use" },
+  { name: "GitHub", service: "Source code and automated checks", dataHeld: "Source code and synthetic test data; no borrower data", dataLocation: "United States", criticality: "medium", status: "in_use" },
+  { name: "Identity and KYC checks (vendor to be chosen)", service: "PAN, Aadhaar-based identity and director checks", dataHeld: "Identity details of promoters, directors and guarantors", dataLocation: "To be confirmed (must be India)", criticality: "high", status: "planned" },
+  { name: "GST, bank statement and bureau data (vendor to be chosen)", service: "Account aggregator, GST returns and credit bureau pulls", dataHeld: "Borrower financial data, with consent", dataLocation: "To be confirmed (must be India)", criticality: "high", status: "planned" },
+  { name: "E-signature (vendor to be chosen)", service: "Aadhaar e-sign or DSC for mandates, NDAs and term sheets", dataHeld: "Signatory identity and signed documents", dataLocation: "To be confirmed (must be India)", criticality: "high", status: "planned" },
+] as const;
+
+export async function listVendors(ctx: RequestContext) {
+  return read(ctx, "control.view", (tx) => tx.select().from(vendors).orderBy(vendors.status, vendors.name));
+}
+
+const vendorSchema = z.object({
+  vendorId: z.string().uuid(),
+  dueDiligence: z.enum(["not_started", "in_progress", "done"]),
+  contractSigned: z.boolean(),
+  dpaSigned: z.boolean(),
+  lastReviewedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  nextReviewOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+
+/** Compliance records a vendor's due diligence; "done" needs a review date and a note of what was checked. */
+export async function reviewVendor(ctx: RequestContext, raw: z.input<typeof vendorSchema>) {
+  const input = vendorSchema.parse(raw);
+  if (input.dueDiligence === "done" && (!input.lastReviewedOn || (input.notes ?? "").length < 20)) throw new DomainError("REASON_REQUIRED", "Give the review date and what was checked (at least 20 characters) to mark due diligence done");
+  return act(ctx, "control.manage", {}, async (tx) => {
+    const [before] = await tx.select().from(vendors).where(eq(vendors.id, input.vendorId)).for("update");
+    if (!before) throw new DomainError("NOT_FOUND", "No such vendor");
+    const values = { dueDiligence: input.dueDiligence, contractSigned: input.contractSigned, dpaSigned: input.dpaSigned, lastReviewedOn: input.lastReviewedOn ?? before.lastReviewedOn, nextReviewOn: input.nextReviewOn ?? before.nextReviewOn, notes: input.notes ?? before.notes, updatedBy: ctx.principal.userId, updatedAt: new Date() };
+    await tx.update(vendors).set(values).where(eq(vendors.id, before.id));
+    await writeAudit(tx, actorOf(ctx), { action: "vendor.reviewed", entityType: "vendor", entityId: before.id, before: { dueDiligence: before.dueDiligence, contractSigned: before.contractSigned, dpaSigned: before.dpaSigned }, after: { dueDiligence: values.dueDiligence, contractSigned: values.contractSigned, dpaSigned: values.dpaSigned } });
+    return { ok: true };
+  });
+}

@@ -81,6 +81,7 @@ export const PERMISSIONS = {
   "submission.make": { description: "Submit your company's periodic figures and documents", stepUp: false },
   "grievance.raise": { description: "Raise a complaint and follow it", stepUp: false },
   "grievance.manage": { description: "Handle complaints within their time limits", stepUp: false },
+  "waiver.consent": { description: "Consent to, or refuse, a covenant waiver on a deal the lender funded", stepUp: true },
   "legal_hold.manage": { description: "Place or release a legal hold that stops records being deleted", stepUp: true },
   "screening.run": { description: "Run sanctions and PEP screening on a borrower and its people", stepUp: false },
   "screening.review": { description: "Clear or confirm a possible sanctions or PEP match", stepUp: false },
@@ -188,9 +189,9 @@ export const ROLES = {
   },
   lender_admin: {
     orgType: "lender", name: "Lender admin", description: "Manages own lender organisation and profile", privileged: true,
-    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "nda.sign", "disbursement.confirm", "task.view", "grievance.raise"],
+    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "nda.sign", "disbursement.confirm", "task.view", "grievance.raise", "waiver.consent"],
   },
-  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "nda.sign", "disbursement.confirm", "task.view", "grievance.raise"] },
+  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "nda.sign", "disbursement.confirm", "task.view", "grievance.raise", "waiver.consent"] },
   lender_viewer: { orgType: "lender", name: "Lender viewer", description: "Read-only deal room access", privileged: false, readOnly: true, permissions: ["deal_room.view", "lender.profile.view", "task.view"] },
   borrower_admin: {
     orgType: "borrower", name: "Borrower admin", description: "Manages own company users, consents and documents", privileged: true,

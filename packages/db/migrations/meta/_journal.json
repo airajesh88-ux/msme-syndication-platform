@@ -211,6 +211,20 @@
       "when": 1798124529895,
       "tag": "0029_lost_reasons_withdrawals",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798125033296,
+      "tag": "0030_vendor_register",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798125106159,
+      "tag": "0031_covenant_waivers",
+      "breakpoints": true
     }
   ]
 }

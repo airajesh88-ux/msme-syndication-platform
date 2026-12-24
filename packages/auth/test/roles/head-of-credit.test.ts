@@ -5,10 +5,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import * as core from "@msme/core";
-import { allocate, approveTermChanges, groupExposure, issueTermSheet, memoView, openCommittee, repaymentSchedule, saveMemo, setBorrowerGroup, signNda, submitCommitment, termsChangeView, transitionDeal } from "@msme/core";
-import { closeDb, commitments, dealLenders, deals, getDb, lenders, memoDecisions, scores } from "@msme/db";
-import { A, CASTINGS, ctxFor, demoDeal, forceState, gap, orgId, refused, stateOf } from "./_fixtures";
+import { allocate, approveTermChanges, dealWaivers, decideWaiver, groupExposure, issueTermSheet, memoView, openCommittee, repaymentSchedule, requestWaiver, saveMemo, setBorrowerGroup, signNda, submitCommitment, termsChangeView, transitionDeal } from "@msme/core";
+import { closeDb, commitments, dealLenders, deals, getDb, lenders, memoDecisions, monitoringAlerts, scores } from "@msme/db";
+import { A, CASTINGS, ctxFor, demoDeal, forceState, orgId, refused, stateOf } from "./_fixtures";
 
 afterAll(() => closeDb());
 
@@ -109,8 +108,21 @@ describe("Head of Credit: policy, limits and the decision record", () => {
     expect(m.schedule!.years).toHaveLength(5);
   });
 
-  gap("CR-7", "a covenant breach can be waived with the lenders' consent, on the record", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.waiveCovenant ?? c.requestWaiver)).toBe("function");
-  });
+  it("a covenant breach can be waived with the lenders' consent, on the record", async () => {
+    const d = await demoDeal("Credit waiver deal", { toRoom: true, toClosing: true, toMonitoring: true });
+    const [alert] = await getDb().select().from(monitoringAlerts).where(and(eq(monitoringAlerts.dealId, d.id), eq(monitoringAlerts.kind, "covenant_breach"), eq(monitoringAlerts.status, "open")));
+    expect(alert).toBeDefined();
+    const reason = "DSCR dipped in one quarter after a one-off repair; next quarter's order book restores it (synthetic)";
+    await refused(requestWaiver(await ctxFor(A.structuring), { alertId: alert!.id, reason }), "NO_PERMISSION");
+    const w = await requestWaiver(await ctxFor(A.portfolio), { alertId: alert!.id, reason });
+    await refused(requestWaiver(await ctxFor(A.portfolio), { alertId: alert!.id, reason }), "ALREADY_REQUESTED");
+    await refused(decideWaiver(await ctxFor(A.nbfcAdmin), { waiverId: w.id, decision: "consent" }), "NOT_FOUND");
+    const r = await decideWaiver(await ctxFor(A.bankCredit), { waiverId: w.id, decision: "consent", note: "Consent given for this quarter only" });
+    expect(r.status).toBe("approved");
+    const [after] = await getDb().select().from(monitoringAlerts).where(eq(monitoringAlerts.id, alert!.id));
+    expect(after!.status).toBe("closed");
+    expect(after!.closedNote).toMatch(/Waived with the consent of all 1 funding lender/);
+    const ws = await dealWaivers(await ctxFor(A.head), d.id);
+    expect(ws[0]!.answers[0]).toMatchObject({ decision: "consent" });
+  }, 240_000);
 });

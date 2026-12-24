@@ -482,6 +482,38 @@ export async function lenderDealRoom(ctx: RequestContext, dealId: string) {
 }
 
 /**
+ * The deal pack in a structured form (JSON) for a lender's own systems (role review LEN-2): terms,
+ * key figures from the shared memorandum, the lender's commitment, term sheets, released answers
+ * and the room's file list. Same access as the room; every export is logged like a download.
+ */
+export async function exportDealPack(ctx: RequestContext, dealId: string) {
+  const room = await lenderDealRoom(ctx, dealId);
+  const figures = await withTenant(SYSTEM_CONTEXT, async (tx) => {
+    const [im] = await tx.select({ id: dealRoomItems.memoVersionId }).from(dealRoomItems).where(and(eq(dealRoomItems.dealId, dealId), eq(dealRoomItems.kind, "information_memorandum"))).orderBy(desc(dealRoomItems.sharedAt)).limit(1);
+    if (!im?.id) return [];
+    const [memo] = await tx.select({ figures: memoVersions.figures }).from(memoVersions).where(eq(memoVersions.id, im.id));
+    return ((memo?.figures ?? []) as Figure[]).map((f) => ({ key: f.key, label: f.label, value: f.display, source: f.source }));
+  });
+  await act(ctx, "deal_room.view", { orgId: ctx.principal.activeOrgId }, async (tx) => {
+    await tx.insert(dealViews).values({ dealId, lenderOrgId: ctx.principal.activeOrgId, userId: ctx.principal.userId, action: "export", ip: ctx.meta.ip ?? null });
+    await writeAudit(tx, actorOf(ctx), { action: "deal_room.exported", entityType: "deal", entityId: dealId, after: { format: "json", version: 1 } });
+  });
+  const d = room.deal;
+  return {
+    format: "msme-syndication.deal-pack",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    note: "Proof of concept: synthetic data only. Confidential under the NDA.",
+    deal: { code: d.code, name: d.name, borrower: room.borrower, loanType: d.loanType, amountPaise: d.amountPaise.toString(), tenorMonths: d.tenorMonths ?? null },
+    keyFigures: figures,
+    commitment: room.commitment ? { status: room.commitment.status, amountPaise: room.commitment.amountPaise.toString(), rateBps: room.commitment.rateBps, tenorMonths: room.commitment.tenorMonths, allocatedPaise: room.commitment.allocatedPaise?.toString() ?? null } : null,
+    termSheets: room.termSheets.map((t) => ({ version: t.versionNo, status: t.status, body: t.body, acceptedAt: t.acceptedAt })),
+    questions: room.questions.filter((q) => q.answer).map((q) => ({ question: q.question, answer: q.answer, answeredAt: q.answeredAt })),
+    files: room.items.map((i) => ({ title: i.title, kind: i.kind, filename: i.filename, sharedAt: i.sharedAt })),
+  };
+}
+
+/**
  * Downloads a deal room item for a lender, logged. The information memorandum is generated in the
  * lender's own memo format with a watermark naming the lender, the user and the time on every page.
  */

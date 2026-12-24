@@ -148,3 +148,34 @@ export const screenings = pgTable(
   },
   (t) => [index("screenings_org_idx").on(t.orgId)],
 );
+
+/** A request to waive a covenant breach, decided by the lenders who funded the deal (role review CR-7, LEN-4). */
+export const covenantWaivers = pgTable(
+  "covenant_waivers",
+  {
+    id: id(),
+    dealId: uuid("deal_id").notNull().references(() => deals.id),
+    alertId: uuid("alert_id").notNull().references(() => monitoringAlerts.id),
+    reason: text("reason").notNull(),
+    requestedBy: uuid("requested_by").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status").notNull().default("awaiting_lenders"), // awaiting_lenders | approved | refused
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [index("covenant_waivers_deal_idx").on(t.dealId), check("covenant_waivers_status_chk", sql`${t.status} in ('awaiting_lenders','approved','refused')`)],
+);
+
+/** Each funded lender's answer to a waiver request. */
+export const waiverConsents = pgTable(
+  "waiver_consents",
+  {
+    id: id(),
+    waiverId: uuid("waiver_id").notNull().references(() => covenantWaivers.id),
+    lenderOrgId: uuid("lender_org_id").notNull().references(() => organizations.id),
+    decision: text("decision").notNull().default("pending"), // pending | consent | refuse
+    decidedBy: uuid("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    note: text("note"),
+  },
+  (t) => [uniqueIndex("waiver_consents_once").on(t.waiverId, t.lenderOrgId), check("waiver_consents_decision_chk", sql`${t.decision} in ('pending','consent','refuse')`)],
+);
