@@ -69,3 +69,12 @@ without one. Borrower users can also ask for an emailed one-time code.
     which is above the committee threshold, open a committee meeting and vote; then sign in as
     committee@arranger and cast the second vote. As analyst@arranger, edit a memo on a deal in
     "Credit memo draft" and type a number that matches no figure to see the check refuse it.
+15. Matching and deal room: "Press line upgrade" is approved and its teaser waits for Demo Bank. As
+    lender.admin@bank, open Opportunities: the teaser shows no company name. Sign the NDA and open
+    the deal room; now the borrower is named. As structuring@arranger, open the deal, then Matching
+    and deal room: see the match results with the reason for each score, share the information
+    memorandum, and watch the views log fill as the bank downloads it (its copy is watermarked with
+    the bank's name and the user's email). As lender.credit@bank, ask a question and make a firm
+    commitment; as accounts@castings, answer it under Lenders; as structuring, release the answer,
+    allocate the commitment and issue the term sheet; as owner@castings, accept it under Lenders.
+    After you approve Plant modernisation (scenario 14), run matching on it from its deal room page.

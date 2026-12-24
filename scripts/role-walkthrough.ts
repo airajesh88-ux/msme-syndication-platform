@@ -62,7 +62,7 @@ const PAGES = [
   "/admin/controls", "/admin/exceptions", "/admin/kris", "/staff/deals", "/staff/deals/:deal", "/tasks",
   "/staff/leads", "/staff/leads/:lead", "/staff/partners", "/borrower/mandates",
   "/borrower/company", "/borrower/consents", "/borrower/documents", "/admin/consents",
-  "/lender", "/lender/onboarding", "/lender/profile", "/staff/lenders", "/staff/lenders/:lender", "/staff/deals/:deal/data", "/staff/deals/:deal/underwriting", "/agency", "/staff/deals/:approval/memo",
+  "/lender", "/lender/onboarding", "/lender/profile", "/staff/lenders", "/staff/lenders/:lender", "/staff/deals/:deal/data", "/staff/deals/:deal/underwriting", "/agency", "/staff/deals/:approval/memo", "/staff/deals/:room/room", "/borrower/lenders", "/lender/deals",
 ];
 
 function verdict(r: { status: number; location: string | null; text: string }) {
@@ -87,6 +87,7 @@ async function main() {
   const anyLeadId = ((await db.query(`select id from leads order by created_at limit 1`)).rows[0] as { id: string } | undefined)?.id ?? "00000000-0000-0000-0000-000000000000";
   const anyDealId = ((await db.query(`select id from deals order by created_at limit 1`)).rows[0] as { id: string } | undefined)?.id ?? "00000000-0000-0000-0000-000000000000";
   const approvalDealId = ((await db.query(`select d.id from deals d join workflow_instances w on w.entity_id = d.id where w.state = 'in_approval' order by d.created_at limit 1`)).rows[0] as { id: string } | undefined)?.id ?? anyDealId;
+  const roomDealId = ((await db.query(`select deal_id as id from deal_lenders order by created_at limit 1`)).rows[0] as { id: string } | undefined)?.id ?? anyDealId;
   let i = 0;
   const rows: string[] = [];
   const slow: string[] = [];
@@ -115,7 +116,7 @@ async function main() {
     }
     const out: string[] = [];
     for (const p of PAGES) {
-      const path = p.replace(":id", anyUserId).replace(":deal", anyDealId).replace(":lead", anyLeadId).replace(":lender", anyLenderId).replace(":approval", approvalDealId);
+      const path = p.replace(":id", anyUserId).replace(":deal", anyDealId).replace(":lead", anyLeadId).replace(":lender", anyLenderId).replace(":approval", approvalDealId).replace(":room", roomDealId);
       const r = await c.req(path);
       // DUMP=<text in the path> writes matching pages to /tmp for a closer look.
       if (process.env.DUMP && p.includes(process.env.DUMP)) (await import("node:fs")).writeFileSync(`/tmp/dump-${u.role_key}.html`, r.text);

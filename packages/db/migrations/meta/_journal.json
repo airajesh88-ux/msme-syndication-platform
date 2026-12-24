@@ -127,6 +127,20 @@
       "when": 1798091487058,
       "tag": "0017_memo_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798092493937,
+      "tag": "0018_dealroom",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798092494599,
+      "tag": "0019_dealroom_rls",
+      "breakpoints": true
     }
   ]
 }

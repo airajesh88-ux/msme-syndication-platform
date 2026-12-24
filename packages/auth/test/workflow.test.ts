@@ -2,7 +2,16 @@ import { afterAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { AuthzError } from "@msme/authz";
 import {
+  acceptTermSheet,
   addDealTask,
+  allocate,
+  decideLender,
+  issueTermSheet,
+  runMatching,
+  sendTeasers,
+  shortlistLenders,
+  signNda,
+  submitCommitment,
   claimTask,
   clearException,
   completeTask,
@@ -25,7 +34,7 @@ import {
   taskInbox,
   transitionDeal,
 } from "@msme/core";
-import { closeDb, controlRuns, devOutbox, exceptions, getDb, slaTimers, tasks, workflowTransitions, workflowInstances } from "@msme/db";
+import { closeDb, commitments, controlRuns, dealLenders, deals, lenders, devOutbox, exceptions, getDb, slaTimers, tasks, workflowTransitions, workflowInstances } from "@msme/db";
 import { ctxFor, orgId, userId } from "./helpers";
 import { completeDemoOnboarding } from "../scripts/demo-onboarding";
 
@@ -86,6 +95,27 @@ async function finishRequired(dealId: string) {
     // Approval waits for a verified credit memo.
     const sections = DEFAULT_SECTIONS.map((s) => (s.key === "risks" || s.key === "conditions" ? { ...s, text: "Written by the analyst in this test." } : s));
     await saveMemo(await ctx(E.analyst), { dealId, sections });
+    done += 1;
+  }
+  if (state === "outreach") {
+    // Lender review waits for a lender in the deal room: match, borrower approval, teaser, NDA.
+    const bank = (await getDb().select().from(lenders).where(eq(lenders.code, "LN-BANK1")))[0]!;
+    await runMatching(await ctx(E.structuring), dealId);
+    await shortlistLenders(await ctx(E.structuring), { dealId, lenderIds: [bank.id] });
+    const [dl] = await getDb().select().from(dealLenders).where(and(eq(dealLenders.dealId, dealId), eq(dealLenders.lenderId, bank.id)));
+    await decideLender(await ctx(E.borrowerAdmin), { dealLenderId: dl!.id, decision: "approve" });
+    await sendTeasers(await ctx(E.structuring), dealId);
+    await signNda(await ctx("lender.admin@bank.example.test"), { dealLenderId: dl!.id, fullName: "Leela Lender", confirm: true });
+    done += 1;
+  }
+  if (state === "lender_review") {
+    // The term sheet stage waits for the borrower to accept a term sheet covering the whole loan.
+    const [deal] = await getDb().select().from(deals).where(eq(deals.id, dealId));
+    await submitCommitment(await ctx(E.lender), { dealId, amountRupees: String(deal!.amountPaise / 100n), ratePct: 11, tenorMonths: 60, status: "firm" });
+    const [c] = await getDb().select().from(commitments).where(eq(commitments.dealId, dealId));
+    await allocate(await ctx(E.structuring), { dealId, allocations: [{ commitmentId: c!.id, amountRupees: String(deal!.amountPaise / 100n) }] });
+    const ts = await issueTermSheet(await ctx(E.structuring), dealId);
+    await acceptTermSheet(await ctx(E.borrowerAdmin), { termSheetId: ts.id, fullName: "Bala Borrower", confirm: true });
     done += 1;
   }
   if (state === "qualified") {

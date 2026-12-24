@@ -201,7 +201,12 @@ describe("underwriting workspace (M8)", () => {
     const r = await runFraudChecks(a, dealId);
     expect(r.found).toContain("REVENUE_JUMP");
     const [flag] = await getDb().select().from(fraudFlags).where(and(eq(fraudFlags.dealId, dealId), eq(fraudFlags.code, "REVENUE_JUMP"), eq(fraudFlags.status, "open")));
-    await expect(clearFraudFlag(a, { flagId: flag!.id, note: "New export order explains the jump" })).rejects.toBeInstanceOf(AuthzError);
+    // A fresh analyst: the shared analyst account may be promoted by another test running at the same time.
+    const db = getDb();
+    const [fresh] = await db.insert(authUser).values({ id: crypto.randomUUID(), name: "Fresh Analyst", email: `fresh-analyst-${Date.now()}@arranger.example.test` }).returning();
+    await db.insert(memberships).values({ userId: fresh!.id, orgId: await orgId("Arranger Platform (demo)"), roleKey: "credit_analyst" });
+    const freshCtx: RequestContext = { principal: (await loadPrincipal({ userId: fresh!.id, mfaVerifiedAt: new Date() }))!, meta: { requestId: "t" } };
+    await expect(clearFraudFlag(freshCtx, { flagId: flag!.id, note: "New export order explains the jump" })).rejects.toBeInstanceOf(AuthzError);
     await expect(clearFraudFlag(await ctxFor("officer@arranger.example.test"), { flagId: flag!.id, note: "short" })).rejects.toMatchObject({ code: "REASON_REQUIRED" });
     await clearFraudFlag(await ctxFor("officer@arranger.example.test"), { flagId: flag!.id, note: "New export order explains the jump; order copy on file" });
     // A cleared flag does not come back until it is found again.

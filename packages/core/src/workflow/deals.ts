@@ -9,6 +9,7 @@ import { checklistStatusTx } from "../documents/service";
 import { borrowerProfiles, persons } from "@msme/db";
 import { findTransition, isDealState, STATE_LABELS, TERMINAL_STATES, transitionsFrom, type DealState, type TransitionDef } from "./definition";
 import { castVote, memoSubmissionGateTx, needsCommitteeTx, recordDecisionTx } from "../memo/service";
+import { outreachGateTx, termSheetGateTx } from "../dealroom/service";
 
 export const LOAN_TYPES = ["Term loan", "Working capital", "Machinery finance", "Supply chain finance", "Refinance"] as const;
 
@@ -252,6 +253,9 @@ export async function transitionDeal(ctx: RequestContext, raw: z.input<typeof tr
       }
       // Approval waits for a verified memo that still matches the data. No override.
       if (wf.state === "memo_draft" && def.to === "in_approval") await memoSubmissionGateTx(tx, deal.id);
+      // Lender review needs a lender in the deal room; the term sheet stage needs the borrower's acceptance. No override.
+      if (wf.state === "outreach" && def.to === "lender_review") await outreachGateTx(tx, deal.id);
+      if (wf.state === "lender_review" && def.to === "term_sheet_signed") await termSheetGateTx(tx, deal.id);
       let override: string | null = null;
       let failures: { id: string; title: string }[] = [];
       if (def.guarded) {

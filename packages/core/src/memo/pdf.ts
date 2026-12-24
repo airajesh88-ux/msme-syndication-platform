@@ -26,7 +26,8 @@ function wrap(text: string, width: number) {
 
 export type PdfBlock = { text: string; size?: number; bold?: boolean; gapBefore?: number };
 
-export function simplePdf(blocks: PdfBlock[]): Uint8Array {
+/** footer, when given, is printed on every page (used to watermark deal room copies). */
+export function simplePdf(blocks: PdfBlock[], opts: { footer?: string } = {}): Uint8Array {
   const pages: string[][] = [[]];
   let y = 800;
   for (const b of blocks) {
@@ -49,7 +50,10 @@ export function simplePdf(blocks: PdfBlock[]): Uint8Array {
   const kids: string[] = [];
   pages.forEach((p, i) => {
     const pageNo = 5 + i * 2;
-    const content = [...p, `BT /F1 8 Tf 56 30 Td (Page ${i + 1} of ${pages.length}) Tj ET`].join("\n");
+    const marks = opts.footer
+      ? [`BT /F2 8 Tf 56 18 Td (${esc(clean(opts.footer)).slice(0, 160)}) Tj ET`, `q 0.85 g BT /F2 28 Tf 0.7071 0.7071 -0.7071 0.7071 150 300 Tm (${esc(clean(opts.footer.split(" · ")[0] ?? "")).slice(0, 40)}) Tj ET Q`]
+      : [];
+    const content = [...marks, ...p, `BT /F1 8 Tf 56 30 Td (Page ${i + 1} of ${pages.length}) Tj ET`].join("\n");
     objs[pageNo] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageNo + 1} 0 R >>`;
     objs[pageNo + 1] = `<< /Length ${Buffer.from(content, "latin1").length} >>\nstream\n${content}\nendstream`;
     kids.push(`${pageNo} 0 R`);

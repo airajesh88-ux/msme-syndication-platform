@@ -74,6 +74,10 @@ export const PERMISSIONS = {
   "underwriting.edit": { description: "Spread financials, assess pillars, run scorecards, keep the collateral register and field visits", stepUp: false },
   "agency.assign": { description: "Give valuation, legal or technical work to an outside agency and accept its report", stepUp: false },
   "fraud.clear": { description: "Clear a fraud or red-flag check with a note", stepUp: false },
+  "lender_list.approve": { description: "Approve or exclude the lenders proposed for your company's deal", stepUp: false },
+  "nda.sign": { description: "Sign the non-disclosure agreement for a deal your organisation was offered", stepUp: true },
+  "question.answer": { description: "Answer lender questions about your company's deal", stepUp: false },
+  "term_sheet.accept": { description: "Accept the term sheet for your company's deal", stepUp: true },
   "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
 
@@ -151,15 +155,15 @@ export const ROLES = {
   },
   lender_admin: {
     orgType: "lender", name: "Lender admin", description: "Manages own lender organisation and profile", privileged: true,
-    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "task.view"],
+    permissions: ["org.users.manage", "deal_room.view", "commitment.make", "lender.profile.edit", "lender.profile.view", "lender.agreement.sign", "nda.sign", "task.view"],
   },
-  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "task.view"] },
+  lender_credit: { orgType: "lender", name: "Lender credit", description: "Reviews deals and commits", privileged: false, permissions: ["deal_room.view", "commitment.make", "lender.profile.view", "nda.sign", "task.view"] },
   lender_viewer: { orgType: "lender", name: "Lender viewer", description: "Read-only deal room access", privileged: false, readOnly: true, permissions: ["deal_room.view", "lender.profile.view", "task.view"] },
   borrower_admin: {
     orgType: "borrower", name: "Borrower admin", description: "Manages own company users, consents and documents", privileged: true,
-    permissions: ["org.users.manage", "document.upload", "document.sign", "consent.manage", "task.view"],
+    permissions: ["org.users.manage", "document.upload", "document.sign", "consent.manage", "task.view", "lender_list.approve", "question.answer", "term_sheet.accept"],
   },
-  borrower_finance: { orgType: "borrower", name: "Borrower finance", description: "Uploads documents and answers tasks", privileged: false, permissions: ["document.upload", "task.view"] },
+  borrower_finance: { orgType: "borrower", name: "Borrower finance", description: "Uploads documents and answers tasks", privileged: false, permissions: ["document.upload", "task.view", "question.answer"] },
   guarantor: { orgType: "borrower", name: "Guarantor", description: "Sees only consents and documents they must sign", privileged: false, permissions: ["document.sign", "consent.manage"] },
   partner_user: { orgType: "partner", name: "Partner user", description: "Refers leads and sees their status", privileged: false, permissions: ["lead.refer", "partner.agreement.sign", "task.view"] },
   agency_user: { orgType: "agency", name: "Agency user", description: "Works assigned files and tasks", privileged: false, permissions: ["agency.task.work", "task.view"] },

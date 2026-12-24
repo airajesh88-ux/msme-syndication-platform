@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { addCollateral, completeTask, createDeal, DEFAULT_SECTIONS, loadPrincipal, runScorecards, saveMemo, saveStatement, sendMandateLetter, setDealTerms, signMandateLetter, transitionDeal, type RequestContext } from "@msme/core";
-import { authUser, deals, getDb, organizations, tasks, workflowInstances } from "@msme/db";
+import { addCollateral, completeTask, createDeal, decideLender, DEFAULT_SECTIONS, loadPrincipal, runMatching, runScorecards, saveMemo, saveStatement, sendMandateLetter, sendTeasers, setDealTerms, shortlistLenders, signMandateLetter, transitionDeal, type RequestContext } from "@msme/core";
+import { authUser, dealLenders, deals, getDb, lenders, organizations, tasks, workflowInstances } from "@msme/db";
 import { completeDemoOnboarding } from "./demo-onboarding";
 
 const WORKER: Record<string, string> = {
@@ -40,6 +40,7 @@ export async function seedMemoDemo() {
   for (const d of [
     { name: "Plant modernisation (synthetic)", amountRupees: 40_000_000, collateral: 70_000_000 },
     { name: "Foundry expansion (synthetic)", amountRupees: 75_000_000, collateral: 110_000_000 },
+    { name: "Press line upgrade (synthetic)", amountRupees: 30_000_000, collateral: 70_000_000, toRoom: true },
   ]) {
     const [exists] = await db.select({ id: deals.id }).from(deals).where(eq(deals.name, d.name));
     if (exists) continue;
@@ -70,6 +71,19 @@ export async function seedMemoDemo() {
         if (who) await completeTask(await ctxOf(who), { taskId: t.id, note: "Sample data" });
       }
       await transitionDeal(await ctxOf(MOVER[state]!), { dealId: deal.id, to });
+    }
+    if (d.toRoom) {
+      // Approved, matched to Demo Bank, approved by the borrower, teaser and NDA sent: the bank's portal shows it.
+      await transitionDeal(await ctxOf("head@arranger.example.test"), { dealId: deal.id, to: "approved", acknowledgeDeviations: true, reason: "Sample approval" });
+      const s = await ctxOf("structuring@arranger.example.test");
+      const [bank] = await db.select().from(lenders).where(eq(lenders.code, "LN-BANK1"));
+      if (bank) {
+        await runMatching(s, deal.id);
+        await shortlistLenders(s, { dealId: deal.id, lenderIds: [bank.id] });
+        const [dl] = await db.select().from(dealLenders).where(and(eq(dealLenders.dealId, deal.id), eq(dealLenders.lenderId, bank.id)));
+        await decideLender(await ctxOf("owner@castings.example.test"), { dealLenderId: dl!.id, decision: "approve" });
+        await sendTeasers(s, deal.id);
+      }
     }
     made++;
   }
