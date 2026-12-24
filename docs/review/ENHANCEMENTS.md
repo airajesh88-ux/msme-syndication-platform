@@ -31,8 +31,8 @@ Effort: S (under a day), M (a few days), L (a week or more).
 | Rank | ID | Enhancement | Roles | Effort | Who |
 |---|---|---|---|---|---|
 | 6 | TECH-1, REG-1 | Move the database and the app's functions to an India region together. | Technology, Regulator, Compliance, Lender | M | Owner, Build |
-| 7 | LEG-3, REG-2 | Get the legal opinion on arranger versus lending service provider; then build what it requires (key fact statement, disclosures, lenders listed for borrowers). | Legal, Regulator, Borrower, CEO | M after opinion | Counsel, Build |
-| 8 | LEG-1, LEG-2, LEN-5 | Replace the test signature with Aadhaar e-sign or DSC and e-stamping; replace placeholder agreement texts with counsel's. | Legal, Lender, Borrower | L | Vendor, Counsel, Build |
+| 7 | LEG-3, REG-2 | Get the legal opinion on arranger versus lending service provider; then build what it requires (key fact statement, disclosures, lenders listed for borrowers). **Key fact statement built 24 Dec**, off until counsel decides (setting `compliance.lsp_mode`). | Legal, Regulator, Borrower, CEO | M after opinion | Counsel, Build |
+| 8 | LEG-1, LEG-2, LEN-5 | Replace the test signature with Aadhaar e-sign or DSC and e-stamping; replace placeholder agreement texts with counsel's. **24 Dec:** every signature now goes through one e-sign adapter; a licensed provider plugs in there once contracted. | Legal, Lender, Borrower | L | Vendor, Counsel, Build |
 | 9 | CMP-3 | Live KYC, KYB, bureau, GST and sanctions/PEP providers behind the existing adapters. | Compliance, Credit, Regulator | L | Vendor, Build |
 | 10 | TECH-6 | Outside penetration test by a CERT-In empanelled firm, and fixes. | Technology, Regulator | M | Vendor |
 
@@ -40,7 +40,7 @@ Effort: S (under a day), M (a few days), L (a week or more).
 
 | Rank | ID | Enhancement | Roles | Effort | Who |
 |---|---|---|---|---|---|
-| 11 | COO-1 | Set `CRON_SECRET` in Vercel and make production refuse to start without it, so the daily controls run by themselves. *Not built: a start-up check would take the live app down while CRON_SECRET is unset; set it in Vercel first, then add the check.* | COO, Compliance, Technology | S | Owner, Build |
+| 11 | COO-1 | Set `CRON_SECRET` in Vercel and make production refuse to start without it, so the daily controls run by themselves. **Built 24 Dec:** start-up check, and the build stops first. | COO, Compliance, Technology | S | Owner, Build |
 | 12 | CMP-4 | Log every staff read of a borrower's records (company, people, bureau, data pulls), not only document downloads. **Built (screens that show company, people, data, underwriting, memo and monitoring).** | Compliance, Regulator, Borrower | M | Build |
 | 13 | X-1 | Add management and oversight roles: executive, operations head, sales head, legal counsel, inspector (time-limited). **Built (executive, operations head, sales head, legal counsel, inspector with a fixed end date).** | CEO, COO, Operations, Sales, Legal, Regulator | M | Build |
 | 14 | OPS-4, SALES-1 | Catch duplicate leads (company name, GSTIN, PAN, phone) and settle partner attribution at referral time. **Built for company names, which catches the case the testers found; GSTIN and PAN matching wait for those fields on leads.** | Sales, Operations, CEO | S | Build |
@@ -53,13 +53,13 @@ Effort: S (under a day), M (a few days), L (a week or more).
 | 21 | REG-3 | Name the grievance redressal officer and the escalation route in complaint acknowledgements and on the portal. **Built (officer is a placeholder until named).** | Regulator, Borrower, Compliance | S | Owner, Build |
 | 22 | CMP-5 | KYC and screening of referral partners before any payout. **Built.** | Compliance, Finance, Sales | S | Build |
 | 23 | TECH-2 | Protect `main` (GitHub Pro, or deploy production only from a promoted build) so no unreviewed push reaches production. | Technology, COO | S | Owner |
-| 24 | TECH-3 | A staging environment with its own database, used for the Phase 1 gate. | Technology | S | Owner, Build |
-| 25 | TECH-4 | Files in object storage (Vercel Blob or S3) instead of Postgres, lifting the 4 MB cap. | Technology, Borrower, Lender | M | Owner, Build |
-| 26 | BOR-1 | Mobile one-time codes through a DLT-registered SMS provider. | Borrower, Sales | M | Vendor, Build |
+| 24 | TECH-3 | A staging environment with its own database, used for the Phase 1 gate. **Built 24 Dec:** staging branch and address, own Neon branch per preview, guard against touching production; needs Preview secrets. | Technology | S | Owner, Build |
+| 25 | TECH-4 | Files in object storage (Vercel Blob or S3) instead of Postgres, lifting the 4 MB cap. **Built 24 Dec:** private Blob store in Mumbai; the 4 MB cap stays until direct client uploads. | Technology, Borrower, Lender | M | Owner, Build |
+| 26 | BOR-1 | Mobile one-time codes through a DLT-registered SMS provider. **Built 24 Dec:** add a verified mobile on the Security page, sign in by SMS code; messages go to the synthetic outbox until an SMS provider and DLT template are contracted. | Borrower, Sales | M | Vendor, Build |
 | 27 | REG-4 | Keep logs for 180 days within India (CERT-In). | Regulator, Technology | M | Owner, Build |
 | 28 | CR-2 | Repayment schedule on the memo, the term sheet and the DSCR. **Built for the memo (equal principal, whole paise); not yet on the term sheet.** | Credit, Lender | M | Build |
 | 29 | CR-3 | Replace placeholder scorecard bands, tolerances and matching weights with the credit policy's values (configuration only). | Credit | S | Owner (credit policy) |
-| 30 | TECH-5 | Error monitoring and tracing in production (Sentry or OpenTelemetry). *Not built: a start-up check would take the live app down while SENTRY_DSN is unset; set it in Vercel first, then add the check.* | Technology, COO | S | Owner, Build |
+| 30 | TECH-5 | Error monitoring and tracing in production (Sentry or OpenTelemetry). **Built 24 Dec:** Sentry reporting turns on with `SENTRY_DSN`; the start-up check follows once the DSN is set. | Technology, COO | S | Owner, Build |
 
 ## Phase 2
 

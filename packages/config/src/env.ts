@@ -35,6 +35,11 @@ export const envSchema = z.object({
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
   SENTRY_DSN: z.string().url().optional(),
+  /** Object storage for document bytes. A Vercel Blob store connected to the project sets BLOB_STORE_ID (OIDC) or BLOB_READ_WRITE_TOKEN. */
+  BLOB_STORE_ID: z.string().min(1).optional(),
+  BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(),
+  /** "postgres" forces the database store (local and tests); otherwise Blob is used whenever a store is connected. */
+  STORAGE_DRIVER: z.enum(["postgres", "vercel-blob"]).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -51,6 +56,15 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if (parsed.data.APP_ENV === "production-poc" && parsed.data.DEV_OUTBOX_KEY && process.env.ALLOW_OUTBOX_IN_POC !== "true") {
     // The outbox is for synthetic data only; refuse it by default in the PoC environment.
     throw new Error("DEV_OUTBOX_KEY is set in production-poc; set ALLOW_OUTBOX_IN_POC=true only while data is synthetic");
+  }
+  if (parsed.data.APP_ENV === "production-poc") {
+    // Production must be able to run its daily controls and keep files out of the database (role review COO-1, TECH-4).
+    const missing: string[] = [];
+    if (!parsed.data.CRON_SECRET) missing.push("  - CRON_SECRET: production needs it so the daily jobs (SLA checks, retention, monitoring) can run");
+    if (parsed.data.STORAGE_DRIVER === "postgres" || !(parsed.data.BLOB_STORE_ID || parsed.data.BLOB_READ_WRITE_TOKEN)) {
+      missing.push("  - BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN: production keeps files in a private Vercel Blob store, not in the database");
+    }
+    if (missing.length) throw new Error(`Invalid environment configuration:\n${missing.join("\n")}`);
   }
   if (source === process.env) cached = parsed.data;
   return parsed.data;

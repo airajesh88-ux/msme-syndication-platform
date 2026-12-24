@@ -160,3 +160,24 @@ export const termSheets = pgTable(
   },
   (t) => [uniqueIndex("term_sheets_version").on(t.dealId, t.versionNo), check("term_sheets_status", sql`${t.status} in ('issued','accepted','superseded')`)],
 );
+
+/**
+ * Key fact statement (RBI digital lending rules) given to the borrower with a term sheet when the
+ * platform acts as a lending service provider (config compliance.lsp_mode, role review LEG-3).
+ * The borrower acknowledges it before accepting the term sheet. Body is a frozen snapshot.
+ */
+export const keyFactStatements = pgTable(
+  "key_fact_statements",
+  {
+    id: id(),
+    dealId: uuid("deal_id").notNull().references(() => deals.id),
+    termSheetId: uuid("term_sheet_id").notNull().references(() => termSheets.id),
+    body: jsonb("body").notNull(),
+    sha256: text("sha256").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+    acknowledgedBy: uuid("acknowledged_by"),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    acknowledgedIp: text("acknowledged_ip"),
+  },
+  (t) => [uniqueIndex("key_fact_statements_term_sheet").on(t.termSheetId), index("key_fact_statements_deal").on(t.dealId)],
+);

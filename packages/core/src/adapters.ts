@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { FieldCrypto, LocalKmsAdapter, OutboxEmailAdapter, OutboxMessagingAdapter, createLogger, type EmailAdapter, type MessagingAdapter } from "@msme/adapters";
+import { FieldCrypto, LocalKmsAdapter, OutboxEmailAdapter, OutboxMessagingAdapter, createLogger, logErrorReporter, sentryReporter, type EmailAdapter, type ErrorReporter, type MessagingAdapter } from "@msme/adapters";
 import { devOutbox, SYSTEM_CONTEXT, withTenant } from "@msme/db";
 
 /** Adapter registry. The app may replace these at start-up (live vendors behind flags). */
@@ -12,6 +12,21 @@ let sms: MessagingAdapter = new OutboxMessagingAdapter(outboxSink);
 let fieldCrypto: FieldCrypto | null = null;
 
 export const logger = createLogger({ service: "msme" });
+
+let reporter: (ErrorReporter & { flush?: () => Promise<void> }) | null = null;
+/** Sentry when SENTRY_DSN is set (role review TECH-5), otherwise the structured log. */
+export function getErrorReporter(): ErrorReporter & { flush?: () => Promise<void> } {
+  if (!reporter) {
+    const dsn = process.env.SENTRY_DSN;
+    reporter = dsn
+      ? sentryReporter(dsn, { environment: process.env.APP_ENV, release: process.env.VERCEL_GIT_COMMIT_SHA, logger })
+      : logErrorReporter(logger);
+  }
+  return reporter;
+}
+export function resetErrorReporter() {
+  reporter = null;
+}
 
 export function setAdapters(a: { email?: EmailAdapter; sms?: MessagingAdapter }) {
   if (a.email) email = a.email;

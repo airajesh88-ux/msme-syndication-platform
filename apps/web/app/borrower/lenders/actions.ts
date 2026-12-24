@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { acceptTermSheet, answerQuestion, decideLender } from "@msme/core";
+import { acceptTermSheet, acknowledgeKfs, answerQuestion, decideLender } from "@msme/core";
 import { runAction, str } from "@/lib/actions";
 
 const done = <T,>(r: T & { ok: boolean }) => {
@@ -18,4 +18,7 @@ export async function answerAction(_: unknown, fd: FormData) {
 }
 export async function acceptAction(_: unknown, fd: FormData) {
   return done(await runAction((ctx) => acceptTermSheet(ctx, { termSheetId: str(fd, "termSheetId"), fullName: str(fd, "fullName"), confirm: fd.get("confirm") === "on" }), "Term sheet accepted."));
+}
+export async function acknowledgeKfsAction(_: unknown, fd: FormData) {
+  return done(await runAction((ctx) => acknowledgeKfs(ctx, str(fd, "kfsId")), "Acknowledged. You can now accept the term sheet."));
 }

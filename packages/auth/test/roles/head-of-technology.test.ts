@@ -6,8 +6,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { eq, sql } from "drizzle-orm";
-import { adminIpAllowed, approvePayout, borrowerDeals, exportAudit, ipInCidr, listFlags, proposeConfigChange, rotateFieldKey, savePerson, setFlag, transitionDeal, verifyChainNow } from "@msme/core";
-import { auditEvents, closeDb, getDb, persons, withTenant, SYSTEM_CONTEXT } from "@msme/db";
+import { adminIpAllowed, approvePayout, DatabaseStorageAdapter, defaultStorage, VercelBlobStorageAdapter, borrowerDeals, exportAudit, ipInCidr, listFlags, proposeConfigChange, rotateFieldKey, savePerson, setFlag, transitionDeal, verifyChainNow } from "@msme/core";
+import { auditEvents, closeDb, fileBlobs, getDb, persons, withTenant, SYSTEM_CONTEXT } from "@msme/db";
 import { loadEnv } from "@msme/config";
 import { A, ctxFor, demoDeal, gap, refused, show } from "./_fixtures";
 import { dbError } from "../helpers";
@@ -99,15 +99,52 @@ describe("Head of Technology: isolation, integrity and the admin's own limits", 
     expect(regions.every((r) => ["bom1", "hyd1"].includes(r))).toBe(true);
   });
 
-  gap("TECH-4", "production keeps files in object storage, not in the database", () => {
-    expect(Object.keys(loadEnv({ ...env, APP_ENV: "production-poc" }))).toContain("BLOB_READ_WRITE_TOKEN");
+  it("production keeps files in object storage, not in the database", () => {
+    const prod = { ...env, APP_ENV: "production-poc", CRON_SECRET: "c".repeat(32) };
+    expect(() => loadEnv(prod)).toThrow(/BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN/);
+    expect(() => loadEnv({ ...prod, BLOB_STORE_ID: "store_test", STORAGE_DRIVER: "postgres" })).toThrow(/Blob/);
+    expect(loadEnv({ ...prod, BLOB_STORE_ID: "store_test" }).BLOB_STORE_ID).toBe("store_test");
+    expect(defaultStorage({ BLOB_STORE_ID: "store_test" }).name).toBe("vercel-blob");
+    expect(defaultStorage({}).name).toBe("postgres");
   });
 
   gap("TECH-5", "production refuses to start without error monitoring", () => {
     expect(() => loadEnv({ ...env, APP_ENV: "production-poc" })).toThrow(/SENTRY_DSN|OTEL/);
   });
 
-  gap("TECH-3", "a staging environment exists in the deployment set-up", () => {
+  it("files in object storage are private, never overwritten, and checked against their fingerprint on every read", async () => {
+    const store = new Map<string, Buffer>();
+    const calls: { access: string; allowOverwrite: boolean }[] = [];
+    const client = {
+      async put(pathname: string, body: Buffer, o: { access: "private"; contentType: string; addRandomSuffix: false; allowOverwrite: false }) {
+        calls.push({ access: o.access, allowOverwrite: o.allowOverwrite });
+        if (store.has(pathname)) throw new Error("This blob already exists");
+        store.set(pathname, body);
+        return {};
+      },
+      async get(pathname: string) {
+        const b = store.get(pathname);
+        return b ? { statusCode: 200, stream: new Blob([new Uint8Array(b)]).stream() } : null;
+      },
+    };
+    const blob = new VercelBlobStorageAdapter(client);
+    const key = `tests/blob-${Date.now()}.txt`;
+    const body = new TextEncoder().encode("synthetic file in object storage");
+    await blob.put(key, body, { contentType: "text/plain" });
+    expect(calls[0]).toEqual({ access: "private", allowOverwrite: false });
+    const [row] = await getDb().select().from(fileBlobs).where(eq(fileBlobs.key, key));
+    expect(row).toMatchObject({ backend: "vercel-blob", bytes: null, sizeBytes: body.byteLength });
+    expect(new TextDecoder().decode(await blob.get(key))).toBe("synthetic file in object storage");
+    await expect(blob.put(key, body)).rejects.toThrow();
+    store.set(key, Buffer.from("tampered"));
+    await expect(blob.get(key)).rejects.toThrow(/integrity/);
+    // Files stored in the database before the switch are still readable through the Blob adapter.
+    const old = `tests/db-${Date.now()}.txt`;
+    await new DatabaseStorageAdapter().put(old, body);
+    expect(new TextDecoder().decode(await blob.get(old))).toBe("synthetic file in object storage");
+  });
+
+  it("a staging environment exists in the deployment set-up", () => {
     expect(file("docs/PROGRESS.md") + file("apps/web/vercel.json")).toMatch(/staging\.(vercel\.app|[a-z]+)/i);
   });
 });

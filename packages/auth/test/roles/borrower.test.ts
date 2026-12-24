@@ -7,7 +7,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { and, desc, eq } from "drizzle-orm";
 import { borrowerDealRoom, borrowerFinance, decideLender, giveConsent, lenderDealRoom, myDataRequests, myGrievances, raiseDataRequest, raiseGrievance, readDocumentVersion, runGstPull, saveCompanyProfile, sendMandateLetter, signMandateLetter, signNda, transitionDeal, uploadDocument, withdrawConsent } from "@msme/core";
-import { closeDb, dealLenders, devOutbox, getDb, lenders } from "@msme/db";
+import { authSession, authUser, closeDb, dealLenders, devOutbox, getDb, lenders } from "@msme/db";
+import { confirmPhoneEnrolment, sendPhoneSignInCode, startPhoneEnrolment, verifyPhoneSignIn } from "../../src";
+import { Browser } from "../http";
 import { syntheticPdf } from "../../scripts/demo-onboarding";
 import { A, CASTINGS, createDealFor, ctxFor, demoDeal, forceState, gap, newOrg, newUser, refused, show } from "./_fixtures";
 
@@ -76,9 +78,48 @@ describe("Borrower: its data, its signature, its deal", () => {
     expect(show(theirs)).not.toContain("Precision Castings");
   });
 
-  gap("BOR-1", "a borrower can sign in with a one-time code sent to a mobile number", () => {
-    expect(file("packages/auth/src/auth.ts")).toMatch(/phoneNumber\(/);
-  });
+  it("a borrower can sign in with a one-time code sent to a mobile number", async () => {
+    const sms = async (to: string) => {
+      const [m] = await getDb().select().from(devOutbox).where(and(eq(devOutbox.recipient, to), eq(devOutbox.channel, "sms"))).orderBy(desc(devOutbox.createdAt)).limit(1);
+      return m?.body ?? "";
+    };
+    const mail = async (to: string) => (await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, to)).orderBy(desc(devOutbox.createdAt)).limit(1))[0]?.body ?? "";
+    // Signed in by email code, the finance user adds a mobile number, confirmed by a code sent to it.
+    const b = new Browser("203.0.113.91");
+    await b.call("/email-otp/send-verification-otp", { email: A.accounts, type: "sign-in" });
+    expect((await b.call("/sign-in/email-otp", { email: A.accounts, otp: (await mail(A.accounts)).match(/\b(\d{6})\b/)![1]! })).status).toBe(200);
+    await expect(startPhoneEnrolment(b.headers(), "12345")).rejects.toMatchObject({ code: "INVALID_PHONE" });
+    expect((await startPhoneEnrolment(b.headers(), "98765 43210")).last4).toBe("3210");
+    const addCode = (await sms("+919876543210")).match(/\b(\d{6})\b/)![1]!;
+    await expect(confirmPhoneEnrolment(b.headers(), addCode === "000000" ? "111111" : "000000")).rejects.toMatchObject({ code: "BAD_CODE" });
+    await confirmPhoneEnrolment(b.headers(), addCode);
+    const [u] = await getDb().select().from(authUser).where(eq(authUser.email, A.accounts));
+    expect(u!.phoneHash).toBeTruthy();
+    expect(u!.phoneEnc).not.toContain("9876543210");
+    expect(await mail(A.accounts)).toContain("ending 3210");
+    // Another account cannot take the same number.
+    const o = new Browser("203.0.113.92");
+    await o.call("/email-otp/send-verification-otp", { email: A.owner, type: "sign-in" });
+    await o.call("/sign-in/email-otp", { email: A.owner, otp: (await mail(A.owner)).match(/\b(\d{6})\b/)![1]! });
+    await expect(startPhoneEnrolment(o.headers(), "+91 98765 43210")).rejects.toMatchObject({ code: "TAKEN" });
+    // Signing in from a new device with only the phone.
+    const d = new Browser("203.0.113.93");
+    await sendPhoneSignInCode("+91 98765-43210", d.headers());
+    const code = (await sms("+919876543210")).match(/\b(\d{6})\b/)![1]!;
+    expect((await sms("+919876543210"))).toContain("sign-in code");
+    const res = await verifyPhoneSignIn("9876543210", code, d.headers()).catch((e: unknown) => e);
+    const [s] = await getDb().select().from(authSession).where(eq(authSession.userId, u!.id)).orderBy(desc(authSession.createdAt)).limit(1);
+    expect(s!.authMethod).toBe("phone_otp");
+    expect(res instanceof Response ? res.ok : res).toBe(true);
+    // Unknown numbers get the same answer and no message; repeated asks are limited.
+    const stranger = `9${String(Date.now()).slice(-9)}`;
+    await sendPhoneSignInCode(stranger, d.headers());
+    expect(await sms(`+91${stranger}`)).toBe("");
+    const noisy = new Browser(`198.51.100.${Date.now() % 250}`);
+    const other = `8${String(Date.now() + 7).slice(-9)}`;
+    for (let i = 0; i < 3; i++) await sendPhoneSignInCode(other, noisy.headers());
+    await expect(sendPhoneSignInCode(other, noisy.headers())).rejects.toMatchObject({ code: "RATE_LIMITED" });
+  }, 60_000);
 
   it("the borrower can see which lenders opened its files, and when", async () => {
     const d = await demoDeal("Borrower view log deal", { amountRupees: 20_000_000, toRoom: true });

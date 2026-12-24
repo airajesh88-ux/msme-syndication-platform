@@ -190,14 +190,22 @@ export const documentVersions = pgTable(
 );
 
 /** File bytes for the PoC's database storage adapter (Vercel Blob or S3 replace it by configuration). */
-export const fileBlobs = pgTable("file_blobs", {
-  key: text("key").primaryKey(),
-  bytes: bytea("bytes").notNull(),
-  contentType: text("content_type").notNull(),
-  sha256: text("sha256").notNull(),
-  writeOnce: boolean("write_once").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const fileBlobs = pgTable(
+  "file_blobs",
+  {
+    key: text("key").primaryKey(),
+    /** The bytes themselves while files live in Postgres; empty when they live in object storage. */
+    bytes: bytea("bytes"),
+    /** Where the bytes are: postgres (this row) or vercel-blob (a private Blob store, role review TECH-4). */
+    backend: text("backend").notNull().default("postgres"),
+    sizeBytes: integer("size_bytes"),
+    contentType: text("content_type").notNull(),
+    sha256: text("sha256").notNull(),
+    writeOnce: boolean("write_once").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("file_blobs_backend", sql`(${t.backend} = 'postgres' and ${t.bytes} is not null) or (${t.backend} = 'vercel-blob' and ${t.bytes} is null)`)],
+);
 
 /** When borrowers were last reminded about missing documents for a deal. */
 export const documentReminders = pgTable("document_reminders", {

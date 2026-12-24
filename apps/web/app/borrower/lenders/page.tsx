@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { Badge, btnSecondaryCls, Card, Field, fmtDate, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
 import { acceptAction, answerAction, decideAction } from "./actions";
+import { KfsPanel } from "./kfs-panel";
 
 const STATUS: Record<string, string> = { shortlisted: "Waiting for your decision", borrower_approved: "Approved", borrower_excluded: "Excluded", teaser_sent: "Approached", nda_signed: "Reviewing under NDA", declined: "Declined", dropped: "No longer on the deal" };
 
@@ -77,6 +78,7 @@ export default async function BorrowerLendersPage() {
                 <div key={t.id} className="mt-4 rounded border border-slate-200 p-3 text-sm">
                   <h3 className="font-semibold">Term sheet, version {t.versionNo}</h3>
                   <pre className="mt-1 whitespace-pre-wrap text-xs">{t.body}</pre>
+                  {r.kfs.filter((k) => k.termSheetId === t.id).map((k) => <KfsPanel key={k.id} kfs={k} canAck={canAccept && t.status === "issued"} />)}
                   {t.status === "accepted" ? <p className="mt-2">Accepted by {t.acceptedName} on {fmtDate(t.acceptedAt)}.</p> : canAccept && (
                     <ActionForm action={acceptAction} submit="Accept the term sheet" className="mt-2 space-y-2">
                       <input type="hidden" name="termSheetId" value={t.id} />

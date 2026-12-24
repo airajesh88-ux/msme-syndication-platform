@@ -15,6 +15,7 @@
     "test": "vitest run --passWithNoTests",
     "generate": "drizzle-kit generate",
     "migrate": "tsx src/migrate.ts",
+    "env-marker": "tsx src/env-marker.ts",
     "check": "drizzle-kit check",
     "seed": "tsx src/seed/index.ts"
   },

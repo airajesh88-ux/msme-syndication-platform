@@ -40,3 +40,4 @@ export * from "./monitoring";
 export * from "./compliance";
 export * from "./reports";
 export * from "./security/rotate";
+export * from "./esign/service";

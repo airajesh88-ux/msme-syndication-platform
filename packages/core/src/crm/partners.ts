@@ -9,6 +9,7 @@ import { act, actorOf, DomainError, read, type RequestContext } from "../context
 import { mockScreen } from "../monitoring/service";
 import { notifyOrg } from "./notify";
 import { referralAgreementText, sha256 } from "./documents";
+import { getESign } from "../esign/service";
 
 export async function mandateTerms(tx: Tx) {
   const v = await getEffectiveConfigTx(tx, "crm.mandate_terms");
@@ -154,7 +155,8 @@ export async function acceptPartnerAgreement(ctx: RequestContext, raw: z.input<t
       .set({ status: "accepted", acceptedAt: now, acceptedBy: ctx.principal.userId, acceptedName: input.fullName, acceptedIp: ctx.meta.ip ?? null, updatedAt: now, updatedBy: ctx.principal.userId })
       .where(eq(referralAgreements.id, a.id));
     await tx.update(referralPartners).set({ status: "active", updatedAt: now, updatedBy: ctx.principal.userId }).where(and(eq(referralPartners.id, a.partnerId), eq(referralPartners.status, "pending_agreement")));
-    await writeAudit(tx, actorOf(ctx), { action: "partner.agreement_accepted", entityType: "referral_agreement", entityId: a.id, after: { sha256: a.sha256, name: input.fullName, method: "mock_esign" } });
+    const sig = await getESign().sign({ documentSha256: a.sha256, signerName: input.fullName, signerUserId: ctx.principal.userId, ip: ctx.meta.ip ?? null });
+    await writeAudit(tx, actorOf(ctx), { action: "partner.agreement_accepted", entityType: "referral_agreement", entityId: a.id, after: { sha256: a.sha256, name: input.fullName, method: sig.method, signatureRef: sig.reference } });
     return { ok: true };
   });
 }

@@ -154,6 +154,14 @@ export const CONFIG_SCHEMAS = {
     .strict(),
   stage_likelihood: z.record(z.string().regex(/^[a-z_]+$/), z.number().int().min(0).max(100)),
   platform_terms: z.object({ version: z.string().min(3).max(40), title: z.string().min(3).max(120), body: z.string().min(20).max(20000) }).strict(),
+  lsp_mode: z
+    .object({
+      enabled: z.boolean(),
+      cooling_off_days: z.number().int().min(1).max(30),
+      penal_charges: z.string().min(3).max(500),
+      recovery: z.string().min(3).max(500),
+    })
+    .strict(),
   grievance_officer: z.object({ name: z.string().min(3).max(120), email: z.string().email(), escalation: z.string().min(10).max(1000) }).strict(),
 } as const;
 
@@ -458,6 +466,13 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
       title: "Terms of use and privacy notice (proof of concept)",
       body: "This is a proof of concept that holds synthetic data only. Do not enter real personal or financial information. The arranger uses the information you give to assess and arrange credit and shares it with lenders only with your consent, recorded in the consent register. You can see, correct or ask us to erase your personal data from the Complaints and your data page, subject to records the law requires us to keep. This text is a placeholder until counsel provides the final terms and privacy notice.",
     },
+  },
+  {
+    key: "compliance.lsp_mode",
+    description: "Whether the platform acts as a lending service provider. When on, borrowers get a key fact statement (APR, all charges, cooling-off period) with each term sheet and must acknowledge it before accepting. Off until counsel's opinion on the platform's role.",
+    category: "Monitoring and compliance",
+    schemaName: "lsp_mode",
+    initial: { enabled: false, cooling_off_days: 3, penal_charges: "As set out in each lender's sanction letter; penal charges are not added to the interest rate.", recovery: "Recovery is done only by the lender or its disclosed recovery agents, under the lender's fair practices code." },
   },
   {
     key: "compliance.grievance_officer",

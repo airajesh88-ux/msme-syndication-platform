@@ -2,7 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { auditHead, checkpointStillPresent, verifyAuditChain, writeAudit } from "@msme/audit";
 import { jobRuns, SYSTEM_CONTEXT, withTenant, type Tx } from "@msme/db";
 import { raiseException, recordControlRun } from "../controls/exceptions";
-import { logger } from "../adapters";
+import { getErrorReporter, logger } from "../adapters";
 
 /**
  * Job runner behind a small interface. In the PoC, jobs are triggered by Vercel Cron
@@ -32,6 +32,11 @@ export async function runJob(name: string, opts: { triggeredBy?: string | null; 
     const message = err instanceof Error ? err.message : String(err);
     await withTenant(SYSTEM_CONTEXT, (tx) => tx.update(jobRuns).set({ status: "failed", finishedAt: new Date(), error: message }).where(eq(jobRuns.id, run!.id)));
     logger.error("job failed", { job: name, runId: run!.id, error: message });
+    if (process.env.SENTRY_DSN) {
+      const r = getErrorReporter();
+      r.capture(err, { job: name, runId: run!.id });
+      await r.flush?.();
+    }
     return { id: run!.id, status: "failed" as const, error: message };
   }
 }

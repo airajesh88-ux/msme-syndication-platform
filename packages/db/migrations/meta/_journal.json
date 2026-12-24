@@ -232,6 +232,13 @@
       "when": 1798125450424,
       "tag": "0032_membership_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798133460382,
+      "tag": "0033_items_2_8",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 /** Interfaces for later milestones (documents M5). Mock implementations ship first. */
 export interface StorageAdapter {
+  readonly name: string;
   put(key: string, body: Uint8Array, opts?: { contentType?: string; writeOnce?: boolean }): Promise<{ key: string; sha256: string }>;
   get(key: string): Promise<Uint8Array>;
 }

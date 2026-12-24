@@ -21,6 +21,7 @@ import {
   SYSTEM_CONTEXT,
   tasks,
   termSheets,
+  keyFactStatements,
   withTenant,
   workflowInstances,
   type Tx,
@@ -38,6 +39,8 @@ import { assessLender, bestCover, dealFacts } from "../underwriting/service";
 import { securityCover } from "../underwriting/security";
 import { platformOrgId } from "../workflow/config";
 import { band, fitScore } from "./matching";
+import { getESign } from "../esign/service";
+import { issueKfsTx, kfsGateTx } from "../compliance/kfs";
 
 const rupeesToPaise = (r: string | number) => BigInt(Math.round(Number(String(r).replace(/[,\s₹]/g, "")) * 100));
 const crore = (p: bigint | string) => Math.round((Number(BigInt(p)) / 1e9) * 100) / 100;
@@ -284,7 +287,16 @@ export async function issueTermSheet(ctx: RequestContext, dealId: string) {
     ].join("\n");
     await tx.update(termSheets).set({ status: "superseded" }).where(and(eq(termSheets.dealId, dealId), eq(termSheets.status, "issued")));
     const [ts] = await tx.insert(termSheets).values({ dealId, versionNo: n + 1, body, sha256: sha256(body), allocations, issuedBy: ctx.principal.userId }).returning();
-    await notifyOrg(tx, deal.borrowerOrgId, `Term sheet for ${deal.code}`, "The term sheet is ready for you to read and accept in the portal.", "borrower_admin");
+    const kfs = await issueKfsTx(tx, ts!.id);
+    await notifyOrg(
+      tx,
+      deal.borrowerOrgId,
+      `Term sheet for ${deal.code}`,
+      kfs
+        ? "The term sheet and its key fact statement (all-in annual rate, every charge, cooling-off period) are ready in the portal. Read and acknowledge the statement, then accept the term sheet."
+        : "The term sheet is ready for you to read and accept in the portal.",
+      "borrower_admin",
+    );
     for (const a of allocations) await notifyOrg(tx, a.lenderOrgId, `Term sheet issued for ${deal.code}`, "The term sheet with the final allocation is in the deal room.");
     await writeAudit(tx, actorOf(ctx), { action: "term_sheet.issued", entityType: "deal", entityId: dealId, after: { version: ts!.versionNo, sha256: ts!.sha256, allocations } });
     return ts!;
@@ -342,7 +354,7 @@ export async function borrowerDealRoom(ctx: RequestContext) {
   return read(ctx, "task.view", async (tx) => {
     const myDeals = await tx.select({ id: deals.id, code: deals.code, name: deals.name, amountPaise: deals.amountPaise }).from(deals).where(eq(deals.borrowerOrgId, ctx.principal.activeOrgId));
     const ids = myDeals.map((d) => d.id);
-    if (!ids.length) return { deals: [], lenders: [], questions: [], termSheets: [], views: [] };
+    if (!ids.length) return { deals: [], lenders: [], questions: [], termSheets: [], views: [], kfs: [] };
     const list = await tx.select({ dl: dealLenders, name: organizations.name }).from(dealLenders).leftJoin(organizations, eq(organizations.id, dealLenders.lenderOrgId)).where(inArray(dealLenders.dealId, ids)).orderBy(dealLenders.rank);
     const questions = await tx.select().from(dealQuestions).where(inArray(dealQuestions.dealId, ids)).orderBy(desc(dealQuestions.createdAt));
     const sheets = await tx.select().from(termSheets).where(and(inArray(termSheets.dealId, ids), ne(termSheets.status, "superseded"))).orderBy(desc(termSheets.versionNo));
@@ -358,7 +370,8 @@ export async function borrowerDealRoom(ctx: RequestContext) {
         .orderBy(desc(dealViews.at))
         .limit(200),
     );
-    return { deals: myDeals, lenders: list, questions, termSheets: sheets, views };
+    const kfs = sheets.length ? await tx.select().from(keyFactStatements).where(inArray(keyFactStatements.termSheetId, sheets.map((t) => t.id))) : [];
+    return { deals: myDeals, lenders: list, questions, termSheets: sheets, views, kfs };
   });
 }
 
@@ -403,9 +416,11 @@ export async function acceptTermSheet(ctx: RequestContext, input: { termSheetId:
     if (!ts) throw new DomainError("NOT_FOUND", "Term sheet not found");
     if (ts.status !== "issued") throw new DomainError("CLOSED", ts.status === "accepted" ? "Already accepted" : "A newer version replaced this term sheet");
     if (sha256(ts.body) !== ts.sha256) throw new DomainError("TAMPERED", "The term sheet text does not match its fingerprint");
+    await kfsGateTx(tx, ts.id);
     await tx.update(termSheets).set({ status: "accepted", acceptedBy: ctx.principal.userId, acceptedName: input.fullName.trim(), acceptedAt: new Date(), acceptedIp: ctx.meta.ip ?? null }).where(eq(termSheets.id, ts.id));
     await notifyRole(tx, "structuring_lead", "Term sheet accepted", `The borrower accepted version ${ts.versionNo} of the term sheet. The deal can move to "Term sheet signed".`);
-    await writeAudit(tx, actorOf(ctx), { action: "term_sheet.accepted", entityType: "deal", entityId: ts.dealId, after: { version: ts.versionNo, sha256: ts.sha256, name: input.fullName.trim(), method: "mock_esign" } });
+    const sig = await getESign().sign({ documentSha256: ts.sha256, signerName: input.fullName.trim(), signerUserId: ctx.principal.userId, ip: ctx.meta.ip ?? null });
+    await writeAudit(tx, actorOf(ctx), { action: "term_sheet.accepted", entityType: "deal", entityId: ts.dealId, after: { version: ts.versionNo, sha256: ts.sha256, name: input.fullName.trim(), method: sig.method, signatureRef: sig.reference } });
     return { ok: true };
   });
 }
@@ -433,7 +448,8 @@ export async function signNda(ctx: RequestContext, input: { dealLenderId: string
     const now = new Date();
     await tx.update(dealLenders).set({ status: "nda_signed", ndaSignedBy: ctx.principal.userId, ndaSignedName: input.fullName.trim(), ndaSignedAt: now, ndaSignedIp: ctx.meta.ip ?? null, updatedAt: now }).where(eq(dealLenders.id, dl.id));
     await notifyRole(tx, "structuring_lead", "A lender signed an NDA", `${input.fullName.trim()} signed the NDA; the lender now has deal room access.`);
-    await writeAudit(tx, actorOf(ctx), { action: "deal_room.nda_signed", entityType: "deal", entityId: dl.dealId, after: { sha256: dl.ndaSha256, name: input.fullName.trim(), method: "mock_esign" } });
+    const sig = await getESign().sign({ documentSha256: dl.ndaSha256, signerName: input.fullName.trim(), signerUserId: ctx.principal.userId, ip: ctx.meta.ip ?? null });
+    await writeAudit(tx, actorOf(ctx), { action: "deal_room.nda_signed", entityType: "deal", entityId: dl.dealId, after: { sha256: dl.ndaSha256, name: input.fullName.trim(), method: sig.method, signatureRef: sig.reference } });
     return { ok: true, dealId: dl.dealId };
   });
 }

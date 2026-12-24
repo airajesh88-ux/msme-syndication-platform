@@ -15,13 +15,15 @@ import {
   authVerification,
   getDb,
 } from "@msme/db";
-import { getEmail } from "@msme/core";
+import { getEmail, getSms } from "@msme/core";
+import { currentPhoneRequest, OTP_TEMPLATE_ID } from "./phone-context";
 import { authAudit, findUserByEmail, findUserById, isLocked, recordFailure, resetFailures } from "./audit-hooks";
 
 const MFA_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code", "/passkey/verify-authentication"]);
 
 function methodFor(path: string | undefined): string {
   if (!path) return "unknown";
+  if (path.startsWith("/sign-in/email-otp") && currentPhoneRequest()) return "phone_otp";
   if (path.startsWith("/two-factor")) return "password+totp";
   if (path.startsWith("/passkey")) return "passkey";
   if (path.startsWith("/sign-in/email-otp")) return "email_otp";
@@ -206,6 +208,11 @@ function buildAuth() {
         allowedAttempts: 3,
         disableSignUp: true,
         async sendVerificationOTP({ email, otp, type }) {
+          const byPhone = currentPhoneRequest();
+          if (byPhone && type === "sign-in") {
+            await getSms().sendSms({ to: byPhone.phone, templateId: OTP_TEMPLATE_ID(), text: `${otp} is your MSME Syndication sign-in code. It expires in 5 minutes. Do not share it.` });
+            return;
+          }
           await getEmail().send({
             to: email,
             subject: "Your sign-in code",

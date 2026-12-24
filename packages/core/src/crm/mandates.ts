@@ -9,6 +9,7 @@ import { act, actorOf, DomainError, read, type RequestContext } from "../context
 import { mandateLetterText, sha256 } from "./documents";
 import { mandateTerms } from "./partners";
 import { notifyOrg } from "./notify";
+import { getESign } from "../esign/service";
 
 type FeeSchedule = { arrangement_fee_bps: number; gst_rate_bps: number; minimum_fee_paise: string };
 
@@ -134,9 +135,10 @@ export async function signMandateLetter(ctx: RequestContext, raw: z.input<typeof
     if (Date.now() > l.sentAt.getTime() + terms.validity_days * 86_400_000) throw new DomainError("EXPIRED", "This letter has expired; ask your relationship manager for a new one");
     if (sha256(l.body) !== l.sha256) throw new DomainError("TAMPERED", "The letter text does not match its fingerprint; it cannot be signed");
     const now = new Date();
+    const sig = await getESign().sign({ documentSha256: l.sha256, signerName: input.fullName, signerUserId: ctx.principal.userId, ip: ctx.meta.ip ?? null });
     await tx
       .update(mandateLetters)
-      .set({ status: "signed", signedAt: now, signedBy: ctx.principal.userId, signedName: input.fullName, signedIp: ctx.meta.ip ?? null, signMethod: "mock_esign", updatedAt: now, updatedBy: ctx.principal.userId })
+      .set({ status: "signed", signedAt: now, signedBy: ctx.principal.userId, signedName: input.fullName, signedIp: ctx.meta.ip ?? null, signMethod: sig.method, updatedAt: now, updatedBy: ctx.principal.userId })
       .where(eq(mandateLetters.id, l.id));
     const done = await tx
       .update(tasks)
@@ -144,7 +146,7 @@ export async function signMandateLetter(ctx: RequestContext, raw: z.input<typeof
       .where(and(eq(tasks.dealId, l.dealId), eq(tasks.templateKey, "sign_mandate"), eq(tasks.status, "open")))
       .returning({ id: tasks.id });
     for (const t of done) await tx.update(slaTimers).set({ status: "met", updatedAt: now }).where(and(eq(slaTimers.taskId, t.id), eq(slaTimers.status, "running")));
-    await writeAudit(tx, actorOf(ctx), { action: "mandate.signed", entityType: "mandate_letter", entityId: l.id, after: { version: l.docVersion, sha256: l.sha256, name: input.fullName, method: "mock_esign" } });
+    await writeAudit(tx, actorOf(ctx), { action: "mandate.signed", entityType: "mandate_letter", entityId: l.id, after: { version: l.docVersion, sha256: l.sha256, name: input.fullName, method: sig.method, signatureRef: sig.reference } });
     return { ok: true };
   });
 }

@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import * as core from "@msme/core";
 import { acceptPartnerAgreement, acceptPlatformTerms, lenderDealRoom, lenderOpportunities, nonCircumventionReport, onboardPartner, placeLegalHold, sendMandateLetter, signMandateLetter, signNda, tenantOf, termsStatus } from "@msme/core";
-import { auditEvents, closeDb, dealLenders, getDb, legalHolds, lenderAgreements, lenders, mandateLetters, referralAgreements, termSheets, withTenant } from "@msme/db";
+import { auditEvents, closeDb, commitments, dealLenders, getDb, legalHolds, lenderAgreements, lenders, mandateLetters, referralAgreements, SYSTEM_CONTEXT, termSheets, withTenant } from "@msme/db";
 import { A, CASTINGS, PLATFORM, createDealFor, ctxFor, demoDeal, forceState, gap, newUser, orgId, refused, show } from "./_fixtures";
 /** Runs a write that may be refused; the test then reads the row to see whether it changed. */
 const attempt = (p: Promise<unknown>) => p.catch(() => undefined);
@@ -143,8 +143,56 @@ describe("Legal: signatures, immutability and the record", () => {
     expect(ev).toBeDefined();
   });
 
-  gap("LEG-3", "if the platform acts as a lending service provider, borrowers get a key fact statement before they accept a term sheet", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.keyFactStatement ?? c.issueKfs)).toBe("function");
+  it("a key fact statement gives the all-in annual rate, and differs from the headline rate only by the fees", () => {
+    const noFee = core.computeKfs([{ lender: "Demo Bank", amountPaise: "1000000000", rateBps: 1075, tenorMonths: 60 }], { feeBps: 0, gstRateBps: 0, minimumFeePaise: 0n });
+    expect(Number(noFee.lines[0]!.instalmentPaise)).toBeGreaterThan(21_600_000);
+    expect(Number(noFee.lines[0]!.instalmentPaise)).toBeLessThan(21_640_000);
+    expect(Math.abs(noFee.facility.aprBps - 1075)).toBeLessThanOrEqual(1);
+    const two = core.computeKfs(
+      [
+        { lender: "Demo Bank", amountPaise: "1500000000", rateBps: 1075, tenorMonths: 60 },
+        { lender: "Demo NBFC", amountPaise: "500000000", rateBps: 1250, tenorMonths: 48 },
+      ],
+      { feeBps: 100, gstRateBps: 1800, minimumFeePaise: 10_000_000n },
+    );
+    // Fee 1% of ₹2 crore = ₹2,00,000, GST 18% = ₹36,000; shares add up to the paisa.
+    expect(two.facility.feesPaise).toBe("23600000");
+    expect(two.lines.reduce((s, l) => s + BigInt(l.feesPaise), 0n)).toBe(23_600_000n);
+    expect(two.facility.aprBps).toBeGreaterThan(1075);
+    expect(BigInt(two.facility.netDisbursedPaise) + BigInt(two.facility.feesPaise)).toBe(BigInt(two.facility.principalPaise));
+  });
+
+  it("if the platform acts as a lending service provider, borrowers get a key fact statement before they accept a term sheet", async () => {
+    const d = await demoDeal("Legal KFS deal", { amountRupees: 20_000_000, toRoom: true });
+    const s = await ctxFor(A.structuring);
+    const [bank] = await getDb().select().from(lenders).where(eq(lenders.code, "LN-BANK1"));
+    const [dl] = await getDb().select().from(dealLenders).where(and(eq(dealLenders.dealId, d.id), eq(dealLenders.lenderId, bank!.id)));
+    await signNda(await ctxFor(A.bankAdmin), { dealLenderId: dl!.id, fullName: "Leela Lender", confirm: true });
+    await core.submitCommitment(await ctxFor(A.bankCredit), { dealId: d.id, amountRupees: 20_000_000, ratePct: 10.75, tenorMonths: 60, status: "firm", conditions: "Synthetic" });
+    const [c] = await getDb().select().from(commitments).where(eq(commitments.dealId, d.id));
+    await core.allocate(s, { dealId: d.id, allocations: [{ commitmentId: c!.id, amountRupees: 20_000_000 }] });
+    // Off by default until counsel decides: no statement and acceptance as before.
+    const first = await core.issueTermSheet(s, d.id);
+    expect(await core.keyFactStatement(await ctxFor(A.owner), first.id)).toBeNull();
+    // With LSP mode on, the statement is issued with the term sheet and must be acknowledged first.
+    const second = await core.issueTermSheet(s, d.id);
+    const k = await withTenant(SYSTEM_CONTEXT, (tx) => core.issueKfsTx(tx, second.id, { enabled: true, cooling_off_days: 3, penal_charges: "Per sanction letter", recovery: "Lender only" }));
+    const seen = await core.keyFactStatement(await ctxFor(A.owner), second.id);
+    expect(seen?.id).toBe(k!.id);
+    expect(show(seen!.body)).toMatch(/aprBps/);
+    expect(show(seen!.body)).toMatch(/within 3 days of disbursement/);
+    expect(await core.keyFactStatement(await ctxFor(A.textiles), second.id)).toBeNull();
+    await refused(core.acceptTermSheet(await ctxFor(A.owner), { termSheetId: second.id, fullName: "Owner Signatory", confirm: true }), "KFS_NOT_ACKNOWLEDGED");
+    await core.acknowledgeKfs(await ctxFor(A.owner), k!.id);
+    await core.acceptTermSheet(await ctxFor(A.owner), { termSheetId: second.id, fullName: "Owner Signatory", confirm: true });
+    const [ev] = await getDb().select().from(auditEvents).where(and(eq(auditEvents.action, "kfs.acknowledged"), eq(auditEvents.entityId, d.id)));
+    expect(ev).toBeDefined();
+  }, 180_000);
+
+  it("every signature goes through the e-sign adapter, which says plainly when it is a test signature", async () => {
+    expect(core.getESign().live).toBe(false);
+    const id = await signedLetter();
+    const [ev] = await getDb().select().from(auditEvents).where(and(eq(auditEvents.action, "mandate.signed"), eq(auditEvents.entityId, id)));
+    expect(show(ev!.after)).toMatch(/"signatureRef":"test-/);
   });
 });

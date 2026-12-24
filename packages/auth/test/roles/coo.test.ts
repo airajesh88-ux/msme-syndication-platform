@@ -4,6 +4,7 @@
  * No COO role exists (X-1); the tester uses risk and compliance and the platform admin.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { and, desc, eq } from "drizzle-orm";
 import { ageBucket, computeKris, createDeal, defineJob, kriDashboard, ragFor, runJob, setManager } from "@msme/core";
 import { SYSTEM_CONTEXT, authUser, closeDb, devOutbox, exceptions, getDb, jobRuns, reconBreaks, reconRuns, slaTimers, tasks, withTenant } from "@msme/db";
@@ -77,8 +78,12 @@ describe("COO: controls run on time and show in the indicators", () => {
     expect(kris.find((k) => k.key === "reconciliation_breaks")!.value).toBeGreaterThanOrEqual(1);
   });
 
-  gap("COO-1", "the production environment refuses to start without the secret that lets the daily jobs run", () => {
-    expect(() => loadEnv({ ...env, APP_ENV: "production-poc" })).toThrow(/CRON_SECRET/);
+  it("the production environment refuses to start without the secret that lets the daily jobs run", () => {
+    expect(() => loadEnv({ ...env, APP_ENV: "production-poc", BLOB_STORE_ID: "store_test" })).toThrow(/CRON_SECRET/);
+    expect(() => loadEnv({ ...env, APP_ENV: "production-poc", BLOB_STORE_ID: "store_test", CRON_SECRET: "short" })).toThrow(/CRON_SECRET/);
+    expect(loadEnv({ ...env, APP_ENV: "production-poc", BLOB_STORE_ID: "store_test", CRON_SECRET: "c".repeat(32) }).CRON_SECRET).toHaveLength(32);
+    // The deploy script stops the build first, so a bad secret never replaces a working deployment.
+    expect(readFileSync(new URL("../../../../scripts/vercel-build.sh", import.meta.url), "utf8")).toMatch(/CRON_SECRET of at least 16 characters/);
   });
 
   it("a missed deadline escalates to the owner's named manager, not only to a role", async () => {

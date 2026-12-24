@@ -15,6 +15,7 @@ import { sha256 } from "../crm/documents";
 import { kycAdapter } from "../onboarding/pulls";
 import { lenderAgreementText } from "./documents";
 import { diffProfiles, lenderProfileSchema, PROFILE_TEMPLATE, type LenderProfile } from "./profile-schema";
+import { getESign } from "../esign/service";
 
 export const LENDER_TYPES = { bank: "Bank", nbfc: "NBFC", aif: "Alternative investment fund", family_office: "Family office", other: "Other" } as const;
 export type LenderType = keyof typeof LENDER_TYPES;
@@ -320,7 +321,8 @@ export async function signLenderAgreement(ctx: RequestContext, raw: z.input<type
       .set({ status: "signed", signedAt: now, signedBy: ctx.principal.userId, signatoryId: signatory.id, signedName: input.fullName, signedIp: ctx.meta.ip ?? null, updatedAt: now, updatedBy: ctx.principal.userId })
       .where(eq(lenderAgreements.id, a.id));
     await tx.update(lenders).set({ status: "active", activatedAt: now, updatedAt: now, updatedBy: ctx.principal.userId }).where(and(eq(lenders.id, a.lenderId), eq(lenders.status, "pending_agreement")));
-    await writeAudit(tx, actorOf(ctx), { action: "lender.agreement_signed", entityType: "lender_agreement", entityId: a.id, after: { sha256: a.sha256, name: input.fullName, signatoryId: signatory.id, method: "mock_esign" } });
+    const sig = await getESign().sign({ documentSha256: a.sha256, signerName: input.fullName, signerUserId: ctx.principal.userId, ip: ctx.meta.ip ?? null });
+    await writeAudit(tx, actorOf(ctx), { action: "lender.agreement_signed", entityType: "lender_agreement", entityId: a.id, after: { sha256: a.sha256, name: input.fullName, signatoryId: signatory.id, method: sig.method, signatureRef: sig.reference } });
     await notifyRole(tx, "structuring_lead", "A lender signed its agreement", `${input.fullName} signed version ${a.docVersion} of the lender agreement. The lender can now be shown deals.`);
     return { ok: true };
   });
