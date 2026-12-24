@@ -2,6 +2,7 @@ export * from "./context";
 export * from "./adapters";
 export * from "./change-requests";
 export * from "./admin/users";
+export * from "./admin/view-as";
 export * from "./admin/roles";
 export * from "./admin/orgs";
 export * from "./admin/flags";

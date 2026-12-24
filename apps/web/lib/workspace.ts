@@ -12,6 +12,7 @@ export function workspaceLinks(p: Principal) {
     if (has("invoice.manage")) out.push({ key: "finance", href: "/staff/finance", label: "Finance" });
     if (has("grievance.manage") || has("screening.review")) out.push({ key: "compliance", href: "/staff/compliance", label: "Compliance" });
     if (has("mis.view")) out.push({ key: "mis", href: "/staff/mis", label: "MIS" });
+    if (has("view_as.start")) out.push({ key: "support", href: "/staff/support", label: "Support" });
   }
   if (p.activeOrgType === "lender" && has("lender.profile.view")) {
     out.push({ key: "onboarding", href: "/lender/onboarding", label: "Onboarding" });

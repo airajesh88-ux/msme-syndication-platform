@@ -5,10 +5,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, desc, eq, sql } from "drizzle-orm";
-import * as core from "@msme/core";
-import { borrowerOnboarding, checkPartner, clearException, complianceView, placeLegalHold, raiseDataRequest, releaseLegalHold, RETENTION_PLACEHOLDER, updateDataRequest, consentRegisterCsv, giveConsent, onboardPartner, raiseGrievance, recordControlTest, reviewScreening, runJob, savePerson, screenBorrower } from "@msme/core";
+import { RETENTION_PLACEHOLDER, borrowerOnboarding, checkPartner, clearException, complianceView, consentRegisterCsv, endViewAs, giveConsent, onboardPartner, placeLegalHold, raiseDataRequest, raiseGrievance, recordControlTest, releaseLegalHold, reviewScreening, runJob, savePerson, screenBorrower, startViewAs, updateDataRequest, viewAsSnapshot } from "@msme/core";
 import { closeDb, consents, dataAccessEvents, dataRequests, devOutbox, exceptions, getDb, grievances, leads, referralPartners, screenings } from "@msme/db";
-import { A, CASTINGS, PLATFORM, ctxFor, gap, newOrg, newUser, orgId, refused, show } from "./_fixtures";
+import { A, CASTINGS, PLATFORM, ctxFor, newOrg, newUser, orgId, refused, show, userId } from "./_fixtures";
 import type { RequestContext } from "@msme/core";
 
 afterAll(() => closeDb());
@@ -134,8 +133,25 @@ describe("Compliance: AML, consent, complaints and independent control testing",
     await refused(checkPartner(await ctxFor(A.risk), { partnerId: listed.id, decision: "verified", note: "Looks fine to me" }), "REASON_REQUIRED");
   });
 
-  gap("CMP-6", "support can start a time-limited, read-only view-as with a reason, which the user is told about", () => {
-    const c = core as Record<string, unknown>;
-    expect(typeof (c.startViewAs ?? c.beginViewAs)).toBe("function");
+  it("support can start a time-limited, read-only view-as with a reason, which the user is told about", async () => {
+    const support = await ctxFor(A.support);
+    const owner = await userId(A.owner);
+    await refused(startViewAs(support, { targetUserId: owner, reason: "short" }), "");
+    await refused(startViewAs(support, { targetUserId: await userId(A.rm), reason: "Checking the RM's task list for them" }), "NOT_ALLOWED");
+    await refused(startViewAs(await ctxFor(A.rm), { targetUserId: owner, reason: "The RM wants to look at the borrower" }), "NO_PERMISSION");
+    const g = await startViewAs(support, { targetUserId: owner, reason: "Owner cannot find the mandate letter (ticket 42, synthetic)" });
+    expect(g.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(30 * 60_000);
+    const told = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.owner)).orderBy(desc(devOutbox.createdAt)).limit(3);
+    expect(show(told)).toContain("read-only view of your account");
+    const snap = await viewAsSnapshot(support, g.id);
+    expect(snap.user?.email).toBe(A.owner);
+    expect(snap.memberships.some((m) => m.orgName === CASTINGS)).toBe(true);
+    const access = await getDb().select().from(dataAccessEvents).where(and(eq(dataAccessEvents.entityId, owner), eq(dataAccessEvents.actorUserId, support.principal.userId)));
+    expect(access.length).toBeGreaterThan(0);
+    // Another support person cannot use this grant, and once ended it is gone.
+    const other = await newUser(await orgId(PLATFORM), "support", "Other Support");
+    await refused(viewAsSnapshot(other, g.id), "EXPIRED");
+    await endViewAs(support, g.id);
+    await refused(viewAsSnapshot(support, g.id), "EXPIRED");
   });
 });
