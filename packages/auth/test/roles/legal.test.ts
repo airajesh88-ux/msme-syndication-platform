@@ -1,0 +1,122 @@
+/**
+ * Tester for Legal (docs/review/ROLE_REVIEW.md section 9): signed records that hold up, documents
+ * that cannot change after signature, non-circumvention evidence, legal holds and terms. No legal
+ * counsel role exists (X-1); the tester works through the services and the database directly.
+ */
+import { afterAll, describe, expect, it } from "vitest";
+import { and, eq } from "drizzle-orm";
+import * as core from "@msme/core";
+import { acceptPartnerAgreement, lenderOpportunities, onboardPartner, sendMandateLetter, signMandateLetter, tenantOf } from "@msme/core";
+import { auditEvents, authUser, closeDb, dealLenders, getDb, lenderAgreements, mandateLetters, referralAgreements, termSheets, withTenant } from "@msme/db";
+import { A, CASTINGS, createDealFor, ctxFor, defect, demoDeal, forceState, gap, newUser, refused, show } from "./_fixtures";
+/** Runs a write that may be refused; the test then reads the row to see whether it changed. */
+const attempt = (p: Promise<unknown>) => p.catch(() => undefined);
+
+afterAll(() => closeDb());
+
+let acceptedDeal: { id: string } = { id: "" };
+
+async function signedLetter() {
+  const d = await createDealFor(A.rm, CASTINGS, "Legal mandate");
+  await forceState(d.id, "qualified");
+  const letter = await sendMandateLetter(await ctxFor(A.rm), d.id);
+  await signMandateLetter(await ctxFor(A.owner), { letterId: letter.id, fullName: "Owner Signatory", confirm: true });
+  return letter.id;
+}
+
+describe("Legal: signatures, immutability and the record", () => {
+  it("a signed mandate letter records who signed, when, from where, how, and the text's fingerprint", async () => {
+    const id = await signedLetter();
+    const [l] = await getDb().select().from(mandateLetters).where(eq(mandateLetters.id, id));
+    expect(l).toMatchObject({ status: "signed", signedName: "Owner Signatory" });
+    expect(l!.signedAt).toBeTruthy();
+    expect(l!.signedIp).toBeTruthy();
+    expect(l!.signMethod).toBeTruthy();
+    expect(l!.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const ev = await getDb().select().from(auditEvents).where(and(eq(auditEvents.entityId, id)));
+    expect(show(ev)).toContain("signed");
+  });
+
+  it("a letter cannot be signed twice", async () => {
+    const id = await signedLetter();
+    await refused(signMandateLetter(await ctxFor(A.owner), { letterId: id, fullName: "Owner Signatory", confirm: true }), "ALREADY_SIGNED", "CLOSED", "NOT_PENDING");
+  });
+
+  it("the NDA a lender signs records its name, time and the teaser's fingerprint; the borrower cannot edit the term sheet it accepted", async () => {
+    acceptedDeal = await demoDeal("Legal NDA and term sheet", { amountRupees: 20_000_000, toRoom: true, toClosing: true });
+    const [dl] = await getDb().select().from(dealLenders).where(eq(dealLenders.dealId, acceptedDeal.id));
+    expect(dl!.ndaSignedName).toBeTruthy();
+    expect(dl!.ndaSha256).toMatch(/^[0-9a-f]{64}$/);
+    const [ts] = await getDb().select().from(termSheets).where(eq(termSheets.dealId, acceptedDeal.id));
+    expect(ts!.status).toBe("accepted");
+    await attempt(withTenant(tenantOf(await ctxFor(A.owner)), (tx) => tx.update(termSheets).set({ body: "Changed after acceptance" }).where(eq(termSheets.id, ts!.id))));
+    const [after] = await getDb().select().from(termSheets).where(eq(termSheets.id, ts!.id));
+    expect(after!.body).toBe(ts!.body);
+  }, 180_000);
+
+  defect("DEF-3d", "an accepted term sheet cannot be edited by platform staff either (the guard lets any platform session through)", async () => {
+    const [ts] = await getDb().select().from(termSheets).where(eq(termSheets.dealId, acceptedDeal.id));
+    await attempt(withTenant(tenantOf(await ctxFor(A.structuring)), (tx) => tx.update(termSheets).set({ body: "Changed after acceptance" }).where(eq(termSheets.id, ts!.id))));
+    const [after] = await getDb().select().from(termSheets).where(eq(termSheets.id, ts!.id));
+    expect(after!.body).toBe(ts!.body);
+  });
+
+  it("a lender that has not signed its agreement sees no deal at all", async () => {
+    const [ag] = await getDb().select().from(lenderAgreements).where(eq(lenderAgreements.status, "issued")).limit(1);
+    if (ag) {
+      const opps = await lenderOpportunities(await ctxFor(A.nbfcAdmin)).catch(() => []);
+      expect(opps.every((o) => o.deal === null)).toBe(true);
+    }
+  });
+
+  defect("DEF-3", "a signed mandate letter cannot be altered in the database after signature", async () => {
+    const id = await signedLetter();
+    await attempt(withTenant(tenantOf(await ctxFor(A.rm)), (tx) => tx.update(mandateLetters).set({ signedName: "Someone Else" }).where(eq(mandateLetters.id, id))));
+    const [after] = await getDb().select().from(mandateLetters).where(eq(mandateLetters.id, id));
+    expect(after!.signedName).toBe("Owner Signatory");
+  });
+
+  defect("DEF-3b", "an accepted referral agreement cannot be altered in the database after acceptance", async () => {
+    const pr = await onboardPartner(await ctxFor(A.admin), { newOrgName: "Legal Test CA (synthetic)", feeBps: 25 });
+    const user = await newUser(pr.orgId, "partner_user", "Legal Partner");
+    const [ag] = await getDb().select().from(referralAgreements).where(eq(referralAgreements.partnerId, pr.id));
+    await acceptPartnerAgreement(user, { agreementId: ag!.id, fullName: "Legal Partner", confirm: true });
+    await attempt(withTenant(tenantOf(await ctxFor(A.admin)), (tx) => tx.update(referralAgreements).set({ feeBps: 500 }).where(eq(referralAgreements.id, ag!.id))));
+    const [after] = await getDb().select().from(referralAgreements).where(eq(referralAgreements.id, ag!.id));
+    expect(after!.feeBps).toBe(25);
+  });
+
+  defect("DEF-3c", "a signed lender agreement cannot be altered in the database after signature", async () => {
+    const [ag] = await getDb().select().from(lenderAgreements).where(eq(lenderAgreements.status, "signed")).limit(1);
+    expect(ag).toBeDefined();
+    await attempt(withTenant(tenantOf(await ctxFor(A.structuring)), (tx) => tx.update(lenderAgreements).set({ feeBps: 1 }).where(eq(lenderAgreements.id, ag!.id))));
+    const [after] = await getDb().select().from(lenderAgreements).where(eq(lenderAgreements.id, ag!.id));
+    expect(after!.feeBps).toBe(ag!.feeBps);
+  });
+
+  gap("LEG-1", "signatures use a real e-sign method (Aadhaar e-sign or DSC), not the test signature", async () => {
+    const id = await signedLetter();
+    const [l] = await getDb().select().from(mandateLetters).where(eq(mandateLetters.id, id));
+    expect(l!.signMethod).not.toMatch(/mock|test/);
+  });
+
+  gap("LEG-4", "a legal hold can be placed on a deal's records so nothing is deleted while it stands", () => {
+    const c = core as Record<string, unknown>;
+    expect(typeof (c.placeLegalHold ?? c.setLegalHold)).toBe("function");
+  });
+
+  gap("LEG-5", "a non-circumvention report ties a lender's access (NDA, views, downloads) to a borrower for the protection period", () => {
+    const c = core as Record<string, unknown>;
+    expect(typeof (c.nonCircumventionReport ?? c.lenderAccessReport)).toBe("function");
+  });
+
+  gap("LEG-6", "every user accepts the platform terms and privacy notice at first sign-in, and the version is recorded", async () => {
+    const [u] = await getDb().select().from(authUser).limit(1);
+    expect(u).toHaveProperty("termsAcceptedAt");
+  });
+
+  gap("LEG-3", "if the platform acts as a lending service provider, borrowers get a key fact statement before they accept a term sheet", () => {
+    const c = core as Record<string, unknown>;
+    expect(typeof (c.keyFactStatement ?? c.issueKfs)).toBe("function");
+  });
+});

@@ -1,0 +1,97 @@
+/**
+ * Tester for a regulator's inspection (docs/review/ROLE_REVIEW.md section 11): accountability,
+ * a complete and tamper-evident record, fair treatment of borrowers, data in India, and access for
+ * an inspector. No inspector role exists (X-1); the tester uses the read-only auditor account.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { and, desc, eq, sql } from "drizzle-orm";
+import * as core from "@msme/core";
+import { approvePayout, clearException, createDeal, myGrievances, raiseGrievance, searchAudit, setUserStatus, transitionDeal, verifyChainNow } from "@msme/core";
+import { auditEvents, closeDb, devOutbox, getDb, memoDecisions, workflowTransitions, workflowInstances } from "@msme/db";
+import { ROLES } from "@msme/authz";
+import { A, CASTINGS, ctxFor, defect, demoDeal, gap, orgId, refused, show, userId } from "./_fixtures";
+
+afterAll(() => closeDb());
+
+const root = new URL("../../../../", import.meta.url);
+const file = (p: string) => readFileSync(new URL(p, root), "utf8");
+let approved: { id: string };
+
+beforeAll(async () => {
+  approved = await demoDeal("Regulator inspection deal", { amountRupees: 20_000_000, toRoom: true });
+}, 180_000);
+
+describe("Regulator: the record, accountability and fair treatment", () => {
+  it("the inspector's seat reads the audit log and verifies its chain, and can change nothing", async () => {
+    const insp = await ctxFor(A.auditor);
+    const rows = await searchAudit(insp, { limit: 50 });
+    expect(show(rows).length).toBeGreaterThan(10);
+    await expect(verifyChainNow(insp)).resolves.toEqual([]);
+    await refused(createDeal(insp, { name: "Inspector deal", borrowerOrgId: await orgId(CASTINGS), amountRupees: 10_000_000, loanType: "Term loan" }), "NO_PERMISSION", "READ_ONLY");
+    await refused(setUserStatus(insp, await userId(A.rm), "deactivated", "Inspector trying to deactivate"), "NO_PERMISSION", "READ_ONLY");
+    await refused(approvePayout(insp, { payoutId: crypto.randomUUID() }), "NO_PERMISSION", "READ_ONLY", "NOT_FOUND");
+    await refused(clearException(insp, { id: crypto.randomUUID(), note: "Inspector cannot clear" }), "NO_PERMISSION", "READ_ONLY");
+  });
+
+  it("every refusal of an action is itself on the record", async () => {
+    const before = (await getDb().select({ n: sql<number>`count(*)::int` }).from(auditEvents).where(eq(auditEvents.action, "authz.denied")))[0]!.n;
+    await refused(transitionDeal(await ctxFor(A.rm), { dealId: approved.id, to: "outreach" }), "NO_PERMISSION", "GUARD_FAILED", "ILLEGAL_TRANSITION", "NO_LENDER");
+    await refused(createDeal(await ctxFor(A.auditor), { name: "Denied", borrowerOrgId: await orgId(CASTINGS), amountRupees: 10_000_000, loanType: "Term loan" }), "NO_PERMISSION", "READ_ONLY");
+    const after = (await getDb().select({ n: sql<number>`count(*)::int` }).from(auditEvents).where(eq(auditEvents.action, "authz.denied")))[0]!.n;
+    expect(after).toBeGreaterThan(before);
+  });
+
+  it("each credit approval names a person; no deal reaches 'approved' without a recorded human decision", async () => {
+    const [dec] = await getDb().select().from(memoDecisions).where(and(eq(memoDecisions.dealId, approved.id), eq(memoDecisions.decision, "approve")));
+    expect(dec!.deciderId).toBeTruthy();
+    const [wf] = await getDb().select().from(workflowInstances).where(eq(workflowInstances.entityId, approved.id));
+    const [move] = await getDb().select().from(workflowTransitions).where(and(eq(workflowTransitions.instanceId, wf!.id), eq(workflowTransitions.toState, "approved")));
+    expect(move!.actorUserId).toBe(dec!.deciderId);
+  });
+
+  it("audit entries carry who, from which network address, and a request reference", async () => {
+    const [ev] = await getDb().select().from(auditEvents).where(eq(auditEvents.entityId, approved.id)).orderBy(desc(auditEvents.seq)).limit(1);
+    expect(ev!.actorUserId).toBeTruthy();
+    expect(ev).toHaveProperty("ip");
+    expect(ev).toHaveProperty("requestId");
+    expect(ev!.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("a borrower's complaint gets a reference and a deadline", async () => {
+    const g = await raiseGrievance(await ctxFor(A.owner), { category: "conduct", description: "A staff member asked us to pay a fee in cash (synthetic sample)." });
+    const mine = await myGrievances(await ctxFor(A.owner));
+    expect(mine.find((x) => x.id === g.id)?.dueAt).toBeTruthy();
+  });
+
+  defect("DEF-5", "risk and compliance is told when a borrower raises a complaint (the notice is dropped: the borrower's session cannot see staff accounts)", async () => {
+    const g = await raiseGrievance(await ctxFor(A.owner), { category: "conduct", description: "Second sample complaint to check the notice (synthetic)." });
+    const mail = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.risk)).orderBy(desc(devOutbox.createdAt)).limit(5);
+    expect(show(mail)).toContain(g.ref);
+  });
+
+  gap("REG-1", "borrower data and the app run in India", () => {
+    const regions = JSON.parse(file("apps/web/vercel.json")).regions as string[];
+    expect(regions.every((r) => ["bom1", "hyd1"].includes(r))).toBe(true);
+  });
+
+  gap("REG-3", "a complaint acknowledgement names the grievance redressal officer and the escalation route outside the arranger", async () => {
+    await raiseGrievance(await ctxFor(A.owner), { category: "service", description: "We have not heard back on our documents for two weeks (synthetic)." });
+    const mail = await getDb().select().from(devOutbox).where(eq(devOutbox.recipient, A.owner)).orderBy(desc(devOutbox.createdAt)).limit(3);
+    expect(show(mail)).toMatch(/grievance (redressal )?officer/i);
+  });
+
+  gap("REG-5", "an inspection pack can be produced: a dated, read-only extract of decisions, complaints, exceptions and the audit chain", () => {
+    const c = core as Record<string, unknown>;
+    expect(typeof (c.inspectionPack ?? c.regulatoryExtract)).toBe("function");
+  });
+
+  gap("REG-6", "the arranger keeps a register of its vendors and data processors and their due diligence", () => {
+    const c = core as Record<string, unknown>;
+    expect(typeof (c.listVendors ?? c.vendorRegister)).toBe("function");
+  });
+
+  gap("X-1", "an inspector role gives time-limited, read-only access with every view logged", () => {
+    expect(Object.keys(ROLES)).toContain("inspector");
+  });
+});

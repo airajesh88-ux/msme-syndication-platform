@@ -32,3 +32,7 @@
 - 40 database integration tests: RLS cross-tenant read and write blocked, audit chain tamper and deletion detected, maker and checker, step-up, role matrix, config versioning, flags, sign-in flows (TOTP, lockout, deactivation, email codes, invitations, session rules)
 - 8 adapter and config tests
 - Playwright end-to-end specs in `apps/web/e2e` run in CI (no browser available in the build sandbox)
+
+## Role-based review (24 Dec 2026)
+- Eleven business roles reviewed the PoC; gaps in `docs/review/ROLE_REVIEW.md`, ranked in `docs/review/ENHANCEMENTS.md`.
+- One test suite per role in `packages/auth/test/roles/` (119 cases: 61 pass, 49 known gaps, 9 defect cases covering 5 defects); results in `docs/review/TEST_REPORT.md`.

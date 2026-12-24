@@ -1,0 +1,93 @@
+/**
+ * Tester for the COO (docs/review/ROLE_REVIEW.md section 2): the daily machine, deadlines,
+ * controls that run without someone remembering, and the indicators that show it.
+ * No COO role exists (X-1); the tester uses risk and compliance and the platform admin.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { and, desc, eq } from "drizzle-orm";
+import { ageBucket, computeKris, createDeal, defineJob, kriDashboard, runJob } from "@msme/core";
+import { authUser, closeDb, exceptions, getDb, jobRuns, reconBreaks, reconRuns, slaTimers, tasks, withTenant, SYSTEM_CONTEXT } from "@msme/db";
+import { loadEnv } from "@msme/config";
+import { A, CASTINGS, ctxFor, defect, gap, orgId } from "./_fixtures";
+
+afterAll(() => closeDb());
+
+let dealId = "";
+
+beforeAll(async () => {
+  const d = await createDeal(await ctxFor(A.rm), { name: "COO deadline deal (synthetic)", borrowerOrgId: await orgId(CASTINGS), amountRupees: 15_000_000, loanType: "Term loan" });
+  dealId = d.id;
+});
+
+const env = { DATABASE_URL: "postgres://u:p@localhost:5432/db", BETTER_AUTH_SECRET: "x".repeat(40), FIELD_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64") };
+
+describe("COO: controls run on time and show in the indicators", () => {
+  it("every daily job runs and leaves a record", async () => {
+    for (const job of ["audit.verify_chain", "workflow.sla_check", "controls.exception_ageing", "controls.kri_snapshot", "finance.reconcile", "monitoring.run", "grievances.escalate", "consents.expire"]) {
+      await runJob(job);
+      const [last] = await getDb().select().from(jobRuns).where(eq(jobRuns.job, job)).orderBy(desc(jobRuns.startedAt)).limit(1);
+      expect({ job, status: last?.status }).toEqual({ job, status: "succeeded" });
+    }
+  });
+
+  it("a missed deadline escalates once, and a second miss becomes a high exception", async () => {
+    const db = getDb();
+    const [t] = await db.select().from(tasks).where(and(eq(tasks.dealId, dealId), eq(tasks.status, "open")));
+    expect(t).toBeDefined();
+    await db.update(slaTimers).set({ dueAt: new Date(Date.now() - 60_000) }).where(eq(slaTimers.taskId, t!.id));
+    await runJob("workflow.sla_check");
+    let [timer] = await db.select().from(slaTimers).where(eq(slaTimers.taskId, t!.id));
+    expect(timer!.breachCount).toBe(1);
+    expect(timer!.escalatedToRole).toBeTruthy();
+    await db.update(slaTimers).set({ dueAt: new Date(Date.now() - 60_000) }).where(eq(slaTimers.taskId, t!.id));
+    await runJob("workflow.sla_check");
+    [timer] = await db.select().from(slaTimers).where(eq(slaTimers.taskId, t!.id));
+    expect(timer!.breachCount).toBe(2);
+    const [ex] = await db.select().from(exceptions).where(eq(exceptions.id, timer!.exceptionId!));
+    expect(ex).toMatchObject({ code: "SLA_BREACHED_TWICE", severity: "high", status: "open" });
+  });
+
+  it("a failed job is recorded and counted in the indicators", async () => {
+    defineJob("roles.always_fails", "COO tester: a job that fails", async () => {
+      throw new Error("synthetic failure");
+    });
+    await runJob("roles.always_fails").catch(() => undefined);
+    const [last] = await getDb().select().from(jobRuns).where(eq(jobRuns.job, "roles.always_fails")).orderBy(desc(jobRuns.startedAt)).limit(1);
+    expect(last?.status).toBe("failed");
+    const kris = await withTenant(SYSTEM_CONTEXT, (tx) => computeKris(tx));
+    expect(kris.find((k) => k.key === "failed_jobs_7_days")!.value).toBeGreaterThanOrEqual(1);
+  });
+
+  it("exceptions are aged into buckets the dashboard can show", () => {
+    const now = new Date("2026-12-24T00:00:00Z");
+    const d = (days: number) => new Date(now.getTime() - days * 86_400_000);
+    expect(new Set([ageBucket(d(1), now), ageBucket(d(10), now), ageBucket(d(45), now)]).size).toBe(3);
+  });
+
+  it("risk and compliance sees the indicator dashboard; a relationship manager does not", async () => {
+    await expect(kriDashboard(await ctxFor(A.risk))).resolves.toBeDefined();
+    await expect(kriDashboard(await ctxFor(A.rm))).rejects.toMatchObject({ code: "NO_PERMISSION" });
+  });
+
+  defect("DEF-1", "an open reconciliation break is counted in the 'Reconciliation breaks' indicator (it is fixed at zero)", async () => {
+    const db = getDb();
+    const [run] = await db.insert(reconRuns).values({ kind: "disbursement_invoice_receipt", checked: 1, breaks: 1 }).returning();
+    await db.insert(reconBreaks).values({ runId: run!.id, kind: "disbursement_invoice_receipt", code: "MISSING_RECEIPT", detail: { synthetic: true } });
+    const kris = await withTenant(SYSTEM_CONTEXT, (tx) => computeKris(tx));
+    expect(kris.find((k) => k.key === "reconciliation_breaks")!.value).toBeGreaterThanOrEqual(1);
+  });
+
+  gap("COO-1", "the production environment refuses to start without the secret that lets the daily jobs run", () => {
+    expect(() => loadEnv({ ...env, APP_ENV: "production-poc" })).toThrow(/CRON_SECRET/);
+  });
+
+  gap("COO-2", "a missed deadline escalates to the owner's named manager, not only to a role", async () => {
+    const [u] = await getDb().select().from(authUser).limit(1);
+    expect(u).toHaveProperty("managerId");
+  });
+
+  gap("COO-3", "the indicators include on-time performance by stage", async () => {
+    const kris = await withTenant(SYSTEM_CONTEXT, (tx) => computeKris(tx));
+    expect(kris.map((k) => k.key)).toContain("on_time_pct_by_stage");
+  });
+});
