@@ -41,7 +41,7 @@ test("staff share the information memorandum; the lender's download is watermark
   const pdf = await page.request.get(href!);
   expect(pdf.headers()["content-type"]).toContain("application/pdf");
   const text = (await pdf.body()).toString("latin1");
-  expect(text).toContain("Demo Bank Ltd (synthetic)");
+  expect(text).toContain("Demo Bank Ltd \\(synthetic\\)"); // parentheses are escaped inside PDF text
   expect(text).toContain("lender.credit@bank.example.test");
   await page.getByLabel("Ask a question").fill("What share of sales goes to the two auto makers?");
   await page.getByRole("button", { name: "Ask" }).click();
