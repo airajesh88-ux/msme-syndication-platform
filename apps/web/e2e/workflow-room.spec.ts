@@ -31,7 +31,7 @@ test("staff share the information memorandum; the lender's download is watermark
   const id = await dealId();
   await signInFresh(page, "structuring@arranger.example.test");
   await page.goto(`/staff/deals/${id}/room`);
-  await expect(page.getByRole("row").filter({ hasText: "Demo Bank Ltd (synthetic)" })).toContainText("In the deal room");
+  await expect(page.getByRole("row").filter({ hasText: "Demo Bank Ltd (synthetic)" }).filter({ hasText: "In the deal room" })).toBeVisible();
   await page.getByRole("button", { name: "Share", exact: true }).click();
   await expect(page.getByText(/Information memorandum \(memo version 1\)/).first()).toBeVisible({ timeout: 15_000 });
 
