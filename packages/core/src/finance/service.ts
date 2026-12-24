@@ -153,6 +153,8 @@ export async function maybeIssueInvoiceTx(tx: Tx, dealId: string) {
   const base = letter.feePaise;
   const gst = bpsOf(base, gstBps);
   const year = new Date().getFullYear();
+  // Invoice numbers must run without gaps, so one invoice is numbered at a time (a sequence could leave gaps).
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('invoice_no'))`);
   const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(invoices).where(sql`invoice_no like ${`INV-${year}-%`}`);
   const invoiceNo = `INV-${year}-${String(n + 1).padStart(4, "0")}`;
   const [borrower] = await tx.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, deal.borrowerOrgId));

@@ -23,7 +23,7 @@ test("the bank reads an anonymous teaser, signs the NDA and only then sees who t
   await page.getByLabel("Your full name").fill("Leela Lender");
   await page.getByLabel(/I sign this agreement/).check();
   await page.getByRole("button", { name: "Sign the NDA and open the deal room" }).click();
-  await page.getByRole("link", { name: /Open the deal room/ }).click({ timeout: 15_000 });
+  await page.locator(`a[href="/lender/deals/${await dealId()}"]`).filter({ hasText: /Open the deal room/ }).click({ timeout: 15_000 });
   await expect(page.getByText(/Borrower: Precision Castings/)).toBeVisible();
 });
 

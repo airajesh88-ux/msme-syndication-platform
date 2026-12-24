@@ -21,7 +21,8 @@ test("the portfolio analyst sees the breach and cannot release its own report; t
   await page.goto(`/staff/deals/${id}/monitoring`);
   await expect(page.getByText("On watchlist", { exact: true })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "DSCR 0.79 breaches the minimum" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Release to lenders" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Release to lenders" }).click();
+  await expect(page.getByText("You prepared this report, so someone else must release it")).toBeVisible({ timeout: 15_000 });
 
   await signInFresh(page, "lender.credit@bank.example.test");
   await page.goto("/lender/portfolio");

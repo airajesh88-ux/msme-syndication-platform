@@ -71,8 +71,8 @@ export async function createDealTx(tx: Tx, ctx: RequestContext, input: z.output<
   const [borrower] = await tx.select().from(organizations).where(eq(organizations.id, input.borrowerOrgId));
   if (!borrower || borrower.type !== "borrower") throw new DomainError("BAD_BORROWER", "Choose a borrower organisation");
   if (borrower.status !== "active") throw new DomainError("BAD_BORROWER", "This borrower organisation is suspended");
-  const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(deals);
-  const code = `DL-${String(n + 1001).padStart(4, "0")}`;
+  const r = await tx.execute<{ n: string }>(sql`select nextval('deal_code_seq')::text as n`);
+  const code = `DL-${r.rows[0]!.n.padStart(4, "0")}`;
   const [deal] = await tx
     .insert(deals)
     .values({

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -7,7 +8,7 @@ export type Schema = typeof schema;
 export type Db = NodePgDatabase<Schema>;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-const globalForDb = globalThis as unknown as { __msmePool?: pg.Pool; __msmeDb?: Db };
+const globalForDb = globalThis as unknown as { __msmePool?: pg.Pool; __msmeDb?: Db; __msmeNested?: { pool: pg.Pool; db: Db }[] };
 
 /**
  * Hosted Postgres URLs (Neon) say sslmode=require, which node-postgres already treats as
@@ -25,10 +26,32 @@ export function getPool(url = process.env.DATABASE_URL): pg.Pool {
       connectionString: normaliseSslMode(url),
       max: Number(process.env.DB_POOL_MAX ?? 5),
       idleTimeoutMillis: 10_000,
+      // A request waiting this long for a connection fails with an error rather than hanging.
+      connectionTimeoutMillis: 15_000,
     });
   }
   return globalForDb.__msmePool;
 }
+
+/**
+ * Some services open a short platform transaction while their caller's transaction is still open
+ * (for example a borrower page reading configuration). If both took connections from one pool, a
+ * burst of such requests could hold every connection and wait for one more forever. Each nesting
+ * level therefore has its own small pool, so an inner transaction never waits on an outer one.
+ */
+function dbAtDepth(depth: number): Db {
+  if (depth === 0) return getDb();
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set");
+  const nested = (globalForDb.__msmeNested ??= []);
+  if (depth > 4) throw new Error("Transactions nested too deeply");
+  if (!nested[depth]) {
+    const pool = new pg.Pool({ connectionString: normaliseSslMode(url), max: Number(process.env.DB_POOL_MAX_NESTED ?? 3), idleTimeoutMillis: 10_000, connectionTimeoutMillis: 15_000 });
+    nested[depth] = { pool, db: drizzle(pool, { schema }) };
+  }
+  return nested[depth]!.db;
+}
+const depthStore = new AsyncLocalStorage<number>();
 
 /**
  * Owner connection. Used only by the identity library (Better Auth), migrations and
@@ -40,6 +63,8 @@ export function getDb(): Db {
 }
 
 export async function closeDb() {
+  for (const n of globalForDb.__msmeNested ?? []) await n?.pool.end();
+  globalForDb.__msmeNested = undefined;
   await globalForDb.__msmePool?.end();
   globalForDb.__msmePool = undefined;
   globalForDb.__msmeDb = undefined;
@@ -64,7 +89,8 @@ const ROLE_RE = /^[a-z_][a-z0-9_]*$/;
 export async function withTenant<T>(ctx: TenantContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
   const role = APP_ROLE();
   if (!ROLE_RE.test(role)) throw new Error("Invalid DB_APP_ROLE");
-  return getDb().transaction(async (tx) => {
+  const depth = depthStore.getStore() ?? 0;
+  return dbAtDepth(depth).transaction(async (tx) => {
     // One round trip: set_config('role', ..., true) is SET LOCAL ROLE. This matters when the
     // database is far from the app, since every statement pays the network latency.
     await tx.execute(sql`select
@@ -73,7 +99,7 @@ export async function withTenant<T>(ctx: TenantContext, fn: (tx: Tx) => Promise<
       set_config('app.org_id', ${ctx.orgId ?? ""}, true),
       set_config('app.platform', ${ctx.platform ? "on" : "off"}, true),
       set_config('app.request_id', ${ctx.requestId ?? ""}, true)`);
-    return fn(tx);
+    return depthStore.run(depth + 1, () => fn(tx));
   });
 }
 
