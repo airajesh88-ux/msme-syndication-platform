@@ -78,7 +78,7 @@ test("an agency values the collateral and the analyst accepts the report", async
   await page.locator('input[name="valuationRupees"]').fill("140000000");
   await page.locator('textarea[name="remarks"]').fill("Market value ₹14 crore (synthetic)");
   await page.getByRole("button", { name: "Submit report" }).click();
-  await expect(page.getByText("Submitted")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Submitted", { exact: true })).toBeVisible({ timeout: 15_000 });
   expect((await page.goto("/staff/deals"))?.status()).toBe(404);
 
   await signInFresh(page, "analyst@arranger.example.test");
