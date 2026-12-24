@@ -2,6 +2,8 @@ import { z } from "zod";
 import { ALL_ROLES } from "@msme/authz";
 import { DEAL_STATES } from "../workflow/definition";
 import { lenderProfileSchema, PROFILE_TEMPLATE } from "../lenders/profile-schema";
+import { DEFAULT_PILLARS, pillarsSchema } from "../underwriting/pillars";
+import { CHALLENGER_SCORECARD, CHAMPION_SCORECARD, scorecardSchema } from "../underwriting/scorecard";
 
 /** Validation for each configuration item (SPEC 2.6). Money in integer paise as strings. */
 const paise = z.string().regex(/^\d+$/, "Amount in paise, digits only");
@@ -74,6 +76,10 @@ export const CONFIG_SCHEMAS = {
     })
     .strict(),
   lender_profile_template: lenderProfileSchema,
+  pillars: pillarsSchema,
+  scorecard: scorecardSchema,
+  scorecard_challenger: z.object({ enabled: z.boolean(), scorecard: scorecardSchema }).strict(),
+  underwriting_assumptions: z.object({ proposed_rate_pct: z.number().min(0).max(40), red_flag_revenue_jump_pct: z.number().min(0).max(1000) }).strict(),
   data_retry: z
     .object({
       attempts: z.number().int().min(1).max(5),
@@ -249,6 +255,34 @@ export const CONFIG_ITEMS: { key: string; description: string; category: string;
     category: "Data",
     schemaName: "cross_check_tolerances",
     initial: { gst_vs_bank_pct: 25, aa_vs_upload_pct: 5, audited_vs_mca_pct: 2 },
+  },
+  {
+    key: "underwriting.pillars",
+    description: "The seven pillars of the credit assessment and each pillar's checklist questions",
+    category: "Credit policy",
+    schemaName: "pillars",
+    initial: DEFAULT_PILLARS,
+  },
+  {
+    key: "underwriting.scorecard",
+    description: "The champion scorecard used for credit decisions: factors, bands and grades",
+    category: "Credit policy",
+    schemaName: "scorecard",
+    initial: CHAMPION_SCORECARD,
+  },
+  {
+    key: "underwriting.scorecard_challenger",
+    description: "A challenger scorecard run alongside the champion for comparison only",
+    category: "Credit policy",
+    schemaName: "scorecard_challenger",
+    initial: { enabled: true, scorecard: CHALLENGER_SCORECARD },
+  },
+  {
+    key: "underwriting.assumptions",
+    description: "Underwriting assumptions: the interest rate used for DSCR with the proposed loan, and the revenue jump that raises a red flag",
+    category: "Credit policy",
+    schemaName: "underwriting_assumptions",
+    initial: { proposed_rate_pct: 11, red_flag_revenue_jump_pct: 50 },
   },
   {
     key: "consent.validity_days",

@@ -32,6 +32,9 @@ SPEC section 14 lists six decisions needed before a real launch. None blocks M0 
 - **MCA and litigation searches run under the borrower's identity-check consent.** Counsel should confirm whether public-record searches need a consent of their own.
 - **The Account Aggregator is a test version** until the route is chosen (decision 2).
 - **Cross-check tolerances are placeholders** (bank credits 75% to 143% of GST sales, statements within 5%, audited revenue within 2% of filings), in Configuration under Data.
+- **Scorecard bands and grades are placeholders** for the credit policy owner to set (decision 3). Change them in Configuration, Credit policy; a change needs a checker and every score records the version it used.
+- **DSCR with the proposed loan assumes a level yearly repayment and 11% interest on the full amount in year one**, also in Configuration. A full repayment schedule arrives with the memo in M9.
+- **Field visit photos keep the location and time the phone reports**; the platform does not check them against the plant's address. A geofence check can be added once plant locations are recorded.
 - **Lender loops and re-matching wait for the deal room (M10).** In M3, lender and agency tasks are added to a deal by staff; lender drop-out ends the deal as "Dropped by lenders" rather than re-matching.
 - **Sentry and OpenTelemetry are optional** until accounts exist; errors go to structured JSON logs.
 - **Mobile one-time codes** need a DLT-registered SMS provider, so borrowers use email codes in the PoC. Mobile numbers will be stored encrypted (FieldCrypto is in place).

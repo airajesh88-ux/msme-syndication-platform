@@ -62,7 +62,7 @@ const PAGES = [
   "/admin/controls", "/admin/exceptions", "/admin/kris", "/staff/deals", "/staff/deals/:deal", "/tasks",
   "/staff/leads", "/staff/leads/:lead", "/staff/partners", "/borrower/mandates",
   "/borrower/company", "/borrower/consents", "/borrower/documents", "/admin/consents",
-  "/lender", "/lender/onboarding", "/lender/profile", "/staff/lenders", "/staff/lenders/:lender", "/staff/deals/:deal/data",
+  "/lender", "/lender/onboarding", "/lender/profile", "/staff/lenders", "/staff/lenders/:lender", "/staff/deals/:deal/data", "/staff/deals/:deal/underwriting", "/agency",
 ];
 
 function verdict(r: { status: number; location: string | null; text: string }) {

@@ -57,3 +57,8 @@ without one. Borrower users can also ask for an emailed one-time code.
     read the uploaded bank statement, key in the audited revenue, and run the cross-checks. Each
     figure shows its source. A source that fails becomes a task for the analyst (try a borrower
     whose GSTIN starts with 99 to see it).
+13. Underwriting: as analyst@arranger, open DL-1001, then Underwriting. Set the tenor and sector,
+    paste a statement CSV (first column a line name, then FY2025, FY2024...), map any unknown line
+    names, add collateral, assess the seven pillars, run the red-flag checks, the scorecards and the
+    lender gap analysis. Give a valuation to Demo Valuers; as valuer@valuers, submit it in the agency
+    workspace; as the analyst, accept it. Red flags are cleared by officer@arranger or head@arranger.

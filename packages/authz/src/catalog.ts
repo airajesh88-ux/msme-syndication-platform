@@ -71,6 +71,9 @@ export const PERMISSIONS = {
   "lender.profile.view": { description: "View your own organisation's lender record and profile", stepUp: false },
   "lender.profile.approve": { description: "Approve a lender's requirement profile change (checker)", stepUp: true },
   "lender.agreement.sign": { description: "Sign your organisation's fee and non-circumvention agreement", stepUp: true },
+  "underwriting.edit": { description: "Spread financials, assess pillars, run scorecards, keep the collateral register and field visits", stepUp: false },
+  "agency.assign": { description: "Give valuation, legal or technical work to an outside agency and accept its report", stepUp: false },
+  "fraud.clear": { description: "Clear a fraud or red-flag check with a note", stepUp: false },
   "agency.task.work": { description: "Work assigned agency tasks", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
 
@@ -107,11 +110,11 @@ export const ROLES = {
   },
   credit_analyst: {
     orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
-    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign", "document.review", "consent.view", "lender.view"],
+    permissions: ["deal.view", "borrower.view", "data.pull", "memo.prepare", "task.view", "task.assign", "document.review", "consent.view", "lender.view", "underwriting.edit", "agency.assign"],
   },
   credit_officer: {
     orgType: "platform", name: "Credit officer", description: "Recommend and approve within delegated limit", privileged: true,
-    permissions: ["deal.view", "borrower.view", "memo.approve", "exception.clear", "control.view", "task.view"],
+    permissions: ["deal.view", "borrower.view", "memo.approve", "exception.clear", "control.view", "task.view", "fraud.clear"],
   },
   credit_committee_member: {
     orgType: "platform", name: "Credit committee member", description: "Vote on committee deals", privileged: true,
@@ -119,7 +122,7 @@ export const ROLES = {
   },
   credit_head: {
     orgType: "platform", name: "Credit head", description: "Propose credit policy changes; approve within higher limit", privileged: true,
-    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "control.view", "workflow.override", "task.view", "task.assign", "lender.view"],
+    permissions: ["deal.view", "borrower.view", "memo.approve", "credit.vote", "config.view", "config.change", "exception.clear", "control.view", "workflow.override", "task.view", "task.assign", "lender.view", "agency.assign", "fraud.clear"],
   },
   structuring_lead: {
     orgType: "platform", name: "Structuring lead", description: "Matching, teasers, deal room, allocations, term sheets", privileged: false,
@@ -136,7 +139,7 @@ export const ROLES = {
   risk_compliance: {
     orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
     permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
-      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
+      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view"],
   },
   auditor: {
     orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,

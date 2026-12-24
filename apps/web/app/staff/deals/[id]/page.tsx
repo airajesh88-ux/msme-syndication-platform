@@ -40,6 +40,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           <h1>{d.deal.code} · {d.deal.name}</h1>
           <Badge tone={stateTone(state)}>{STATE_LABELS[state] ?? state}</Badge>
           {showOnboarding && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/data`}>Data and cross-checks</Link>}
+          {showOnboarding && <Link className="text-sm text-blue-700 underline" href={`/staff/deals/${d.deal.id}/underwriting`}>Underwriting</Link>}
         </div>
         <Card>
           <dl className="grid gap-2 text-sm md:grid-cols-4">

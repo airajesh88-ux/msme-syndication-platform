@@ -17,6 +17,10 @@ export const deals = pgTable(
     amountPaise: paise("amount_paise").notNull(),
     currency: text("currency").notNull().default("INR"),
     loanType: text("loan_type").notNull(),
+    /** Proposed tenor in months, set during underwriting (lender gap analysis checks it). */
+    tenorMonths: integer("tenor_months"),
+    /** Borrower's sector for matching (set during underwriting; lenders' sector limits check it). */
+    sector: text("sector"),
     ...auditColumns(),
   },
   (t) => [index("deals_borrower_idx").on(t.borrowerOrgId), check("deals_amount_positive", sql`${t.amountPaise} > 0`)],

@@ -22,6 +22,7 @@ export const ALLOWED_TYPES: Record<string, string[]> = {
 };
 
 let scanner: ScanAdapter = new MockScanAdapter();
+export const getScanner = () => scanner;
 export function setScanner(s: ScanAdapter) {
   scanner = s;
 }
