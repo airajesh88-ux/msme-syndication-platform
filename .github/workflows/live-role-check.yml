@@ -1,0 +1,29 @@
+name: Live role check
+
+# Signs in as every synthetic test account on the live app and opens each role's screens.
+# Runs when a branch under live-check/ is pushed, or by hand. Reads the password from the
+# PROD_SEED_PASSWORD secret and never prints it.
+on:
+  push:
+    branches: ["live-check/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-roles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Live role check
+        env:
+          BASE_URL: https://msme-syndication-platform.vercel.app
+          SEED_PASSWORD: ${{ secrets.PROD_SEED_PASSWORD }}
+          CLIENT_NAME: live-role-check
+        run: pnpm exec tsx scripts/live-role-check.ts
