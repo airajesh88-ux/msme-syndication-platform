@@ -62,7 +62,8 @@ jobs:
       - name: Backup and restore drill (dump, restore into an empty database, compare every table, verify the audit chain)
         run: |
           psql postgres://postgres:postgres@localhost:5432/postgres -c "create database msme_restore"
-          SOURCE_URL=$DATABASE_URL TARGET_URL=postgres://postgres:postgres@localhost:5432/msme_restore scripts/restore-drill.sh
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq postgresql-client-16 >/dev/null
+          PG_BIN=/usr/lib/postgresql/16/bin SOURCE_URL=$DATABASE_URL TARGET_URL=postgres://postgres:postgres@localhost:5432/msme_restore scripts/restore-drill.sh
       - run: pnpm --filter @msme/web build
       - run: pnpm --filter @msme/web exec playwright install --with-deps chromium
       - name: Playwright (sign-in paths, MFA enrolment, lockout, session expiry, step-up, admin)
