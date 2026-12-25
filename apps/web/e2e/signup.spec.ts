@@ -62,5 +62,6 @@ test("a relationship manager sees it in Sign-ups and proposes approval for a sec
   await expect(page.getByText("Castings and forgings")).toBeVisible();
   await page.getByLabel("Why you are approving").fill("Spoke to the director; company details match");
   await page.getByRole("button", { name: "Approve and send for a second check" }).click();
-  await expect(page.getByText(/Sent for a second check/)).toBeVisible();
+  // The page re-renders with the new state in place of the forms.
+  await expect(page.getByText(/Waiting for a second check under Admin, Approvals/)).toBeVisible();
 });
