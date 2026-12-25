@@ -41,7 +41,12 @@ export const envSchema = z.object({
   /** "postgres" forces the database store (local and tests); otherwise Blob is used whenever a store is connected. */
   STORAGE_DRIVER: z.enum(["postgres", "vercel-blob"]).optional(),
   /** Real email. Brevo works with one verified sender address; Resend needs a verified domain. Unset = outbox only. */
-  EMAIL_PROVIDER: z.enum(["brevo", "resend"]).optional(),
+  EMAIL_PROVIDER: z.enum(["smtp", "brevo", "resend"]).optional(),
+  /** SMTP (EMAIL_PROVIDER=smtp). Gmail: smtp.gmail.com, port 465, your address, and a Google app password. */
+  SMTP_HOST: z.string().min(3).optional(),
+  SMTP_PORT: z.coerce.number().int().refine((p) => p === 465 || p === 587, "SMTP_PORT must be 465 or 587").optional(),
+  SMTP_USER: z.string().min(3).optional(),
+  SMTP_PASSWORD: z.string().min(8).optional(),
   EMAIL_API_KEY: z.string().min(10).optional(),
   EMAIL_FROM: z.string().email().optional(),
   EMAIL_FROM_NAME: z.string().max(80).optional(),
@@ -65,7 +70,10 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     // The outbox is for synthetic data only; refuse it by default in the PoC environment.
     throw new Error("DEV_OUTBOX_KEY is set in production-poc; set ALLOW_OUTBOX_IN_POC=true only while data is synthetic");
   }
-  if (parsed.data.EMAIL_PROVIDER && !(parsed.data.EMAIL_API_KEY && parsed.data.EMAIL_FROM)) {
+  if (parsed.data.EMAIL_PROVIDER === "smtp" && !(parsed.data.SMTP_HOST && parsed.data.SMTP_USER && parsed.data.SMTP_PASSWORD && parsed.data.EMAIL_FROM)) {
+    throw new Error("Invalid environment configuration:\n  - EMAIL_PROVIDER is smtp, so SMTP_HOST, SMTP_USER, SMTP_PASSWORD and EMAIL_FROM are needed too");
+  }
+  if ((parsed.data.EMAIL_PROVIDER === "brevo" || parsed.data.EMAIL_PROVIDER === "resend") && !(parsed.data.EMAIL_API_KEY && parsed.data.EMAIL_FROM)) {
     throw new Error("Invalid environment configuration:\n  - EMAIL_PROVIDER is set, so EMAIL_API_KEY and EMAIL_FROM are needed too");
   }
   if (parsed.data.APP_ENV === "production-poc") {

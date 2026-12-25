@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { FieldCrypto, HttpEmailAdapter, LocalKmsAdapter, OutboxEmailAdapter, OutboxMessagingAdapter, RoutingEmailAdapter, createLogger, logErrorReporter, sentryReporter, type EmailAdapter, type ErrorReporter, type MessagingAdapter } from "@msme/adapters";
+import { FieldCrypto, HttpEmailAdapter, SmtpEmailAdapter, LocalKmsAdapter, OutboxEmailAdapter, OutboxMessagingAdapter, RoutingEmailAdapter, createLogger, logErrorReporter, sentryReporter, type EmailAdapter, type ErrorReporter, type MessagingAdapter } from "@msme/adapters";
 import { devOutbox, SYSTEM_CONTEXT, withTenant } from "@msme/db";
 
 /** Adapter registry. The app may replace these at start-up (live vendors behind flags). */
@@ -11,13 +11,25 @@ const outboxEmail: EmailAdapter = new OutboxEmailAdapter(outboxSink);
 let email: EmailAdapter | null = null;
 
 /**
- * Real email when EMAIL_PROVIDER, EMAIL_API_KEY and EMAIL_FROM are set; otherwise every
+ * Real email when EMAIL_PROVIDER is smtp (with SMTP_HOST, SMTP_USER, SMTP_PASSWORD and EMAIL_FROM) or
+ * brevo or resend (with EMAIL_API_KEY and EMAIL_FROM); otherwise every
  * message goes to the synthetic outbox (admin console > Outbox), as before.
  */
 function emailFromEnv(): EmailAdapter {
   const provider = process.env.EMAIL_PROVIDER;
   const apiKey = process.env.EMAIL_API_KEY;
   const from = process.env.EMAIL_FROM;
+  if (provider === "smtp" && from && process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD) {
+    const smtp = new SmtpEmailAdapter({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT ?? 465),
+      user: process.env.SMTP_USER,
+      password: process.env.SMTP_PASSWORD,
+      from,
+      fromName: process.env.EMAIL_FROM_NAME,
+    });
+    return new RoutingEmailAdapter(smtp, outboxEmail);
+  }
   if ((provider === "brevo" || provider === "resend") && apiKey && from) {
     return new RoutingEmailAdapter(new HttpEmailAdapter({ provider, apiKey, from, fromName: process.env.EMAIL_FROM_NAME }), outboxEmail);
   }

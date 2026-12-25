@@ -23,5 +23,8 @@ describe("loadEnv", () => {
     expect(() => loadEnv({ ...base, EMAIL_PROVIDER: "brevo" })).toThrow(/EMAIL_API_KEY and EMAIL_FROM/);
     expect(loadEnv({ ...base, EMAIL_PROVIDER: "brevo", EMAIL_API_KEY: "k".repeat(20), EMAIL_FROM: "hello@realco.in" }).EMAIL_PROVIDER).toBe("brevo");
     expect(() => loadEnv({ ...base, OWNER_EMAIL: "not-an-email" })).toThrow(/OWNER_EMAIL/);
+    expect(() => loadEnv({ ...base, EMAIL_PROVIDER: "smtp", EMAIL_FROM: "me@realco.in" })).toThrow(/SMTP_HOST, SMTP_USER, SMTP_PASSWORD/);
+    expect(loadEnv({ ...base, EMAIL_PROVIDER: "smtp", EMAIL_FROM: "me@realco.in", SMTP_HOST: "smtp.gmail.com", SMTP_PORT: "465", SMTP_USER: "me@realco.in", SMTP_PASSWORD: "p".repeat(16) }).SMTP_PORT).toBe(465);
+    expect(() => loadEnv({ ...base, SMTP_PORT: "25" })).toThrow(/465 or 587/);
   });
 });

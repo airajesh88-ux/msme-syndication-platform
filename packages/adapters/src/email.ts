@@ -96,3 +96,54 @@ export class RoutingEmailAdapter implements EmailAdapter {
     return this.live.send(msg);
   }
 }
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  from: string;
+  fromName?: string;
+}
+
+/** The one method of a mail transport the adapter needs (nodemailer's, or a stand-in in tests). */
+export interface MailTransport {
+  sendMail(m: { from: string; to: string; subject: string; text: string }): Promise<unknown>;
+}
+
+/**
+ * Real email through any SMTP server: a Gmail or Google Workspace mailbox with an app password,
+ * Zoho, Microsoft 365 or a company mail server. Port 465 uses TLS from the start; 587 upgrades
+ * with STARTTLS and refuses to continue without it.
+ */
+export class SmtpEmailAdapter implements EmailAdapter {
+  readonly name = "smtp";
+  private transport: Promise<MailTransport>;
+  constructor(private cfg: SmtpConfig, transport?: MailTransport) {
+    this.transport = transport
+      ? Promise.resolve(transport)
+      : import("nodemailer").then((m) =>
+          m.default.createTransport({
+            host: cfg.host,
+            port: cfg.port,
+            secure: cfg.port === 465,
+            requireTLS: cfg.port !== 465,
+            auth: { user: cfg.user, pass: cfg.password },
+            connectionTimeout: 10_000,
+            greetingTimeout: 10_000,
+            socketTimeout: 20_000,
+          }) as unknown as MailTransport,
+        );
+  }
+  async send(msg: EmailMessage) {
+    const t = await this.transport;
+    const name = (this.cfg.fromName ?? "MSME Syndication").replace(/["\r\n]/g, "");
+    try {
+      await t.sendMail({ from: `"${name}" <${this.cfg.from}>`, to: msg.to, subject: msg.subject, text: msg.text });
+    } catch (e) {
+      // The server's own words can echo the login; give only the kind of failure.
+      const code = (e as { code?: string; responseCode?: number }).responseCode ?? (e as { code?: string }).code ?? "unknown";
+      throw new Error(`The mail server refused the message (${code})`);
+    }
+  }
+}

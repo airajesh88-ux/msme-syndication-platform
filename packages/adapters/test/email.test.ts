@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HttpEmailAdapter, isReservedAddress, RoutingEmailAdapter, type EmailMessage } from "../src";
+import { HttpEmailAdapter, isReservedAddress, RoutingEmailAdapter, SmtpEmailAdapter, type EmailMessage } from "../src";
 
 const msg: EmailMessage = { to: "someone@realco.in", subject: "Hello", text: "Body" };
 
@@ -36,5 +36,30 @@ describe("live email", () => {
     await r.send(msg);
     expect(box).toEqual(["owner@castings.example.test"]);
     expect(live).toEqual(["someone@realco.in"]);
+  });
+
+  it("sends through SMTP from the configured address", async () => {
+    const sent: { from: string; to: string; subject: string; text: string }[] = [];
+    const a = new SmtpEmailAdapter({ host: "smtp.gmail.com", port: 465, user: "me@realco.in", password: "app-password-1234", from: "me@realco.in", fromName: 'Raj "Ops"' }, { sendMail: async (m) => void sent.push(m) });
+    await a.send(msg);
+    expect(sent[0]).toEqual({ from: '"Raj Ops" <me@realco.in>', to: "someone@realco.in", subject: "Hello", text: "Body" });
+  });
+
+  it("an SMTP refusal names the kind of failure, never the server's words or the password", async () => {
+    const a = new SmtpEmailAdapter({ host: "smtp.gmail.com", port: 465, user: "me@realco.in", password: "app-password-1234", from: "me@realco.in" }, {
+      sendMail: async () => {
+        throw Object.assign(new Error("535 5.7.8 Username and Password not accepted for me@realco.in app-password-1234"), { responseCode: 535 });
+      },
+    });
+    const err = String(await a.send(msg).catch((e: Error) => e));
+    expect(err).toContain("535");
+    expect(err).not.toContain("app-password-1234");
+    expect(err).not.toContain("Username");
+  });
+
+  it("uses the real mail library and reports an unreachable server cleanly", async () => {
+    const a = new SmtpEmailAdapter({ host: "127.0.0.1", port: 465, user: "me@realco.in", password: "app-password-1234", from: "me@realco.in" });
+    const err = String(await a.send(msg).catch((e: Error) => e));
+    expect(err).toMatch(/The mail server refused the message \((ECONNREFUSED|ESOCKET|ECONNECTION|ETIMEDOUT)\)/);
   });
 });
