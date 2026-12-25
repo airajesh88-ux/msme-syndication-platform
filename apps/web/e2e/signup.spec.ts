@@ -5,7 +5,7 @@ test.describe.configure({ mode: "serial" });
 test.setTimeout(120_000);
 
 const EMAIL = "director@newforge.example.test";
-const PASSWORD = "Forge-Director-Pass-2026";
+const PASSWORD = "Steel-Mill-Pass-2026";
 
 test("a borrower signs up, sets up a second factor, fills the profile and sends it for review", async ({ page }) => {
   await page.goto("/sign-in");
