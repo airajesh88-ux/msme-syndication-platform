@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { FieldCrypto, LocalKmsAdapter, OutboxEmailAdapter, OutboxMessagingAdapter, createLogger, logErrorReporter, sentryReporter, type EmailAdapter, type ErrorReporter, type MessagingAdapter } from "@msme/adapters";
+import { FieldCrypto, HttpEmailAdapter, LocalKmsAdapter, OutboxEmailAdapter, OutboxMessagingAdapter, RoutingEmailAdapter, createLogger, logErrorReporter, sentryReporter, type EmailAdapter, type ErrorReporter, type MessagingAdapter } from "@msme/adapters";
 import { devOutbox, SYSTEM_CONTEXT, withTenant } from "@msme/db";
 
 /** Adapter registry. The app may replace these at start-up (live vendors behind flags). */
@@ -7,7 +7,27 @@ const outboxSink = async (row: { channel: "email" | "sms"; recipient: string; su
   await withTenant(SYSTEM_CONTEXT, (tx) => tx.insert(devOutbox).values({ ...row, subject: row.subject ?? null }));
 };
 
-let email: EmailAdapter = new OutboxEmailAdapter(outboxSink);
+const outboxEmail: EmailAdapter = new OutboxEmailAdapter(outboxSink);
+let email: EmailAdapter | null = null;
+
+/**
+ * Real email when EMAIL_PROVIDER, EMAIL_API_KEY and EMAIL_FROM are set; otherwise every
+ * message goes to the synthetic outbox (admin console > Outbox), as before.
+ */
+function emailFromEnv(): EmailAdapter {
+  const provider = process.env.EMAIL_PROVIDER;
+  const apiKey = process.env.EMAIL_API_KEY;
+  const from = process.env.EMAIL_FROM;
+  if ((provider === "brevo" || provider === "resend") && apiKey && from) {
+    return new RoutingEmailAdapter(new HttpEmailAdapter({ provider, apiKey, from, fromName: process.env.EMAIL_FROM_NAME }), outboxEmail);
+  }
+  return outboxEmail;
+}
+
+/** True when messages to real addresses leave the system (used to word screens honestly). */
+export function emailIsLive(): boolean {
+  return getEmail().name !== "outbox";
+}
 let sms: MessagingAdapter = new OutboxMessagingAdapter(outboxSink);
 let fieldCrypto: FieldCrypto | null = null;
 
@@ -32,7 +52,11 @@ export function setAdapters(a: { email?: EmailAdapter; sms?: MessagingAdapter })
   if (a.email) email = a.email;
   if (a.sms) sms = a.sms;
 }
-export const getEmail = () => email;
+export const getEmail = (): EmailAdapter => (email ??= emailFromEnv());
+/** For tests: forget the chosen adapter so the environment is read again. */
+export function resetEmailAdapter() {
+  email = null;
+}
 export const getSms = () => sms;
 
 /** For tests and the rotation script: forget the cached keys so the environment is read again. */

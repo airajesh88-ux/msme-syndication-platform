@@ -23,7 +23,7 @@ export async function qualificationChecklist(tx: Tx): Promise<Checklist> {
   return (v?.value ?? CONFIG_ITEMS.find((c) => c.key === "credit.qualification_checklist")!.initial) as Checklist;
 }
 
-async function nextLeadCode(tx: Tx) {
+export async function nextLeadCode(tx: Tx) {
   const r = await tx.execute<{ n: string }>(sql`select nextval('lead_code_seq')::text as n`);
   return `LD-${r.rows[0]!.n.padStart(4, "0")}`;
 }

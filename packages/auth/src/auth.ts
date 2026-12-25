@@ -4,6 +4,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { emailOTP, genericOAuth, twoFactor } from "better-auth/plugins";
+import { and, eq, isNull } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import {
   authAccount,
@@ -14,6 +15,8 @@ import {
   authUser,
   authVerification,
   getDb,
+  SYSTEM_CONTEXT,
+  withTenant,
 } from "@msme/db";
 import { getEmail, getSms } from "@msme/core";
 import { currentPhoneRequest, OTP_TEMPLATE_ID } from "./phone-context";
@@ -30,6 +33,16 @@ function methodFor(path: string | undefined): string {
   if (path.startsWith("/oauth2") || path.startsWith("/sign-in/oauth2")) return "sso";
   if (path.startsWith("/sign-in/email")) return "password";
   return path;
+}
+
+async function markFirstPasskeyVerified(userId: string, sessionId: string | null) {
+  if (!sessionId) return;
+  await withTenant(SYSTEM_CONTEXT, async (tx) => {
+    const [u] = await tx.select({ totp: authUser.twoFactorEnabled }).from(authUser).where(eq(authUser.id, userId));
+    const keys = await tx.select({ id: authPasskey.id }).from(authPasskey).where(eq(authPasskey.userId, userId));
+    if (u?.totp || keys.length !== 1) return;
+    await tx.update(authSession).set({ mfaVerifiedAt: new Date() }).where(and(eq(authSession.id, sessionId), eq(authSession.userId, userId), isNull(authSession.mfaVerifiedAt)));
+  });
 }
 
 function meta(ctx: { request?: Request; headers?: Headers } | undefined) {
@@ -186,6 +199,10 @@ function buildAuth() {
             "/revoke-other-sessions": "session.others_revoked_by_owner",
           };
           if (tracked[ctx.path]) await authAudit(tracked[ctx.path]!, userId, m);
+          // First second factor set up as a passkey: registering it needed the device's own check
+          // (fingerprint, face or PIN), so, as with a freshly confirmed authenticator code, it counts
+          // as this session's second factor and the person is not asked to use it again straight away.
+          if (ctx.path === "/passkey/verify-registration" && userId) await markFirstPasskeyVerified(userId, ctx.context.session?.session.id ?? null);
         }
       }),
     },
@@ -201,6 +218,8 @@ function buildAuth() {
         rpID: new URL(baseURL).hostname,
         rpName: "MSME Syndication",
         origin: baseURL,
+        // The device must check that it is the owner (fingerprint, face or PIN) when a passkey is made.
+        authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
       }),
       emailOTP({
         otpLength: 6,

@@ -40,6 +40,14 @@ export const envSchema = z.object({
   BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(),
   /** "postgres" forces the database store (local and tests); otherwise Blob is used whenever a store is connected. */
   STORAGE_DRIVER: z.enum(["postgres", "vercel-blob"]).optional(),
+  /** Real email. Brevo works with one verified sender address; Resend needs a verified domain. Unset = outbox only. */
+  EMAIL_PROVIDER: z.enum(["brevo", "resend"]).optional(),
+  EMAIL_API_KEY: z.string().min(10).optional(),
+  EMAIL_FROM: z.string().email().optional(),
+  EMAIL_FROM_NAME: z.string().max(80).optional(),
+  /** The owner's own email: on deploy, if they have no admin account yet, they are emailed a one-time set-up link. */
+  OWNER_EMAIL: z.string().email().optional(),
+  OWNER_NAME: z.string().max(120).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -56,6 +64,9 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if (parsed.data.APP_ENV === "production-poc" && parsed.data.DEV_OUTBOX_KEY && process.env.ALLOW_OUTBOX_IN_POC !== "true") {
     // The outbox is for synthetic data only; refuse it by default in the PoC environment.
     throw new Error("DEV_OUTBOX_KEY is set in production-poc; set ALLOW_OUTBOX_IN_POC=true only while data is synthetic");
+  }
+  if (parsed.data.EMAIL_PROVIDER && !(parsed.data.EMAIL_API_KEY && parsed.data.EMAIL_FROM)) {
+    throw new Error("Invalid environment configuration:\n  - EMAIL_PROVIDER is set, so EMAIL_API_KEY and EMAIL_FROM are needed too");
   }
   if (parsed.data.APP_ENV === "production-poc") {
     // Production must be able to run its daily controls and keep files out of the database (role review COO-1, TECH-4).

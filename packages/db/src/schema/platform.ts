@@ -409,3 +409,54 @@ export const vendors = pgTable(
     check("vendors_dd_chk", sql`${t.dueDiligence} in ('not_started','in_progress','done')`),
   ],
 );
+
+export const SIGNUP_PROFILE_TYPES = ["borrower", "lender", "partner"] as const;
+export type SignupProfileType = (typeof SIGNUP_PROFILE_TYPES)[number];
+
+/**
+ * Self sign-up: a person creates an account and a profile for their organisation. Nothing is
+ * created in the business tables, and they see no deals, until platform staff approve it.
+ */
+export const signupApplications = pgTable(
+  "signup_applications",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => authUser.id),
+    profileType: text("profile_type").$type<SignupProfileType>().notNull(),
+    email: text("email").notNull(),
+    contactName: text("contact_name").notNull(),
+    orgName: text("org_name"),
+    /** Profile answers that differ by type (city, sector, lender type and so on). No PAN or account numbers. */
+    details: jsonb("details").notNull().default({}),
+    status: text("status").notNull().default("draft"), // draft | submitted | approval_pending | approved | rejected | withdrawn
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    reviewerId: uuid("reviewer_id"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionReason: text("decision_reason"),
+    changeRequestId: uuid("change_request_id"),
+    orgId: uuid("org_id").references(() => organizations.id),
+    ...auditColumns(),
+  },
+  (t) => [
+    index("signup_applications_user_idx").on(t.userId),
+    index("signup_applications_status_idx").on(t.status),
+    uniqueIndex("signup_applications_one_open")
+      .on(t.userId)
+      .where(sql`${t.status} in ('draft','submitted','approval_pending')`),
+    check("signup_applications_type_chk", sql`${t.profileType} in ('borrower','lender','partner')`),
+    check("signup_applications_status_chk", sql`${t.status} in ('draft','submitted','approval_pending','approved','rejected','withdrawn')`),
+  ],
+);
+
+/** Sliding-window counters for the public sign-up page (keys are hashes, never raw emails or IPs). */
+export const signupThrottle = pgTable(
+  "signup_throttle",
+  {
+    id: id(),
+    keyHash: text("key_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("signup_throttle_key_idx").on(t.keyHash, t.createdAt)],
+);

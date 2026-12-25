@@ -31,14 +31,25 @@ export async function signInPassword(page: Page, email: string, password = PW) {
 /** Completes forced enrolment and returns the TOTP secret. */
 export async function enrolTotp(page: Page, password = PW) {
   await expect(page).toHaveURL(/\/security\/setup/);
-  await page.getByLabel("Confirm your password").fill(password);
-  await page.getByRole("button", { name: "Set up an authenticator app" }).click();
-  const secret = (await page.getByTestId("totp-secret").textContent())!.trim();
-  await page.getByLabel("Enter the 6-digit code from the app").fill(await freshTotp(secret));
-  await page.getByRole("button", { name: "Confirm and finish" }).click();
+  const secret = await enrolTotpOnPage(page, password);
   // Wait for the app's own redirect so a following goto() does not race it.
   await page.waitForURL((u) => !u.pathname.startsWith("/security/setup"), { timeout: 15_000 });
   await page.waitForLoadState("networkidle");
+  return secret;
+}
+
+/** Works the authenticator-app path of the set-up screen wherever it appears. */
+export async function enrolTotpOnPage(page: Page, password = PW) {
+  await page.getByRole("button", { name: "Use an authenticator app" }).click();
+  await page.getByLabel("Your password").fill(password);
+  await page.getByRole("button", { name: "Continue" }).click();
+  // The key sits behind "Can't scan?"; it is in the page either way.
+  const secret = (await page.getByTestId("totp-secret").textContent())!.trim();
+  await page.getByLabel("Then type the 6-digit code the app shows").fill(await freshTotp(secret));
+  await page.getByRole("button", { name: "Check the code" }).click();
+  await expect(page.getByTestId("backup-codes")).toBeVisible();
+  await page.getByLabel("I have saved my backup codes").check();
+  await page.getByRole("button", { name: "Finish" }).click();
   return secret;
 }
 

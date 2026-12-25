@@ -3,6 +3,7 @@ import { hasPermissionInActiveOrg } from "@msme/authz";
 import { PARTNER_STATUS_LABELS, partnerPortal, TURNOVER_BANDS } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
+import { GettingStarted } from "@/components/getting-started";
 import { Alert, Badge, Card, Field, fmtDate, fmtPaise, inputCls } from "@/components/ui";
 import { requireSession } from "@/lib/session";
 import { SECTORS } from "../staff/leads/labels";
@@ -22,6 +23,13 @@ export default async function PartnerPage() {
           <Alert tone="info">Your organisation is not set up as a referral partner yet. Your contact at the arranger can add you.</Alert>
         ) : (
           <>
+            <GettingStarted
+              steps={[
+                { label: "Accept your referral agreement", done: p.agreement?.status === "accepted", hint: "It is below. Someone with signing rights in your organisation accepts it." },
+                { label: "Partner check by the arranger", done: p.partner.status === "active", hint: "We check your firm once the agreement is accepted, usually within two working days." },
+                { label: "Refer your first business", done: p.leads.length > 0, hint: "Use the referral form below. You see the status of each business you refer." },
+              ]}
+            />
             <p className="text-sm text-slate-600">Partner code <code>{p.partner.code}</code> · referral fee {(p.partner.feeBps / 100).toFixed(2)}% of the amount disbursed. You see only the businesses you referred.</p>
             {p.agreement && p.agreement.status === "sent" && (
               <Card title="Your referral agreement">

@@ -38,6 +38,7 @@ const DEFAULTS: Record<FeatureFlagKey, boolean> = {
   "auth.passkeys": true,
   "auth.staff_sso": false,
   "auth.borrower_otp": true,
+  "auth.self_signup": true,
   "admin.ip_allowlist": false,
   "integrations.live_adapters": false,
 };

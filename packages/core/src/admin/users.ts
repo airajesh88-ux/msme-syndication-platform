@@ -74,7 +74,7 @@ async function sendInvitationEmail(email: string, name: string, orgName: string,
   await getEmail().send({
     to: email,
     subject: `You're invited to ${orgName} on the MSME syndication platform`,
-    text: `Hello ${name},\n\nYou have been invited to join ${orgName}. This link works once and expires in 72 hours:\n${base}/invite/${token}\n\nIf you were not expecting this, ignore this email.`,
+    text: `Hello ${name},\n\nYou have been invited to join ${orgName} on the MSME syndication platform. Open this link to set up your account; it takes about two minutes. You will choose a password and then a passkey or an authenticator app.\n\n${base}/invite/${token}\n\nThe link works once and expires in 72 hours. If it expires, ask the person who invited you to send it again. If you were not expecting this, ignore this email.`,
   });
 }
 
@@ -145,6 +145,36 @@ export async function revokeInvitation(ctx: RequestContext, invitationId: string
       return inv;
     },
   );
+}
+
+/**
+ * Sends an invitation again with a fresh link (the old link stops working). For an invitation
+ * that expired or went astray, so nobody has to re-enter it or go through approval again.
+ */
+export async function resendInvitation(ctx: RequestContext, invitationId: string) {
+  const out = await act(
+    ctx,
+    invitePermission(ctx),
+    async (tx) => {
+      const [inv] = await tx.select().from(invitations).where(eq(invitations.id, invitationId));
+      if (!inv) throw new DomainError("NOT_FOUND", "Invitation not found");
+      return { orgId: inv.orgId };
+    },
+    async (tx) => {
+      const [inv] = await tx.select().from(invitations).where(eq(invitations.id, invitationId)).for("update");
+      if (!inv) throw new DomainError("NOT_FOUND", "Invitation not found");
+      if (inv.acceptedAt) throw new DomainError("NOT_PENDING", "This invitation has already been accepted");
+      if (inv.revokedAt) throw new DomainError("NOT_PENDING", "This invitation was withdrawn; send a new one instead");
+      const org = await orgById(tx, inv.orgId);
+      await tx.update(invitations).set({ revokedAt: new Date(), updatedAt: new Date(), updatedBy: ctx.principal.userId }).where(eq(invitations.id, inv.id));
+      await writeAudit(tx, actorOf(ctx), { action: "invitation.revoked", entityType: "invitation", entityId: inv.id, after: { reason: "sent again with a new link" } });
+      // The role was already approved (if privileged) for this person and organisation, so the fresh link keeps it.
+      const { invitation, token } = await createInvitationTx(tx, ctx, { orgId: inv.orgId, email: inv.email, name: inv.name, roleKey: inv.roleKey }, inv.changeRequestId ?? undefined);
+      return { invitation, token, orgName: org.name };
+    },
+  );
+  await sendInvitationEmail(out.invitation.email, out.invitation.name, out.orgName, out.token);
+  return { invitationId: out.invitation.id };
 }
 
 const assignSchema = z.object({

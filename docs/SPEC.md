@@ -131,7 +131,9 @@ Common rules:
 - Passwords: minimum 12 characters, checked against breached-password lists, hashed by Better Auth (scrypt or Argon2).
 - Lockout after 5 failed attempts for 15 minutes; rate limits per IP and per account.
 - Email and mobile verification before any access.
-- Invitations expire after 72 hours and are single-use.
+- Invitations expire after 72 hours and are single-use; staff can send one again with a fresh link.
+- **Self sign-up (Dec 2026, owner's request).** Borrowers, lenders and referral partners may also create their own account at /register: the email address is proved with a code first, then a password, then a guided profile (second factor, organisation details, platform terms). The account has no membership and sees no business data until platform staff approve it. A borrower or lender becomes its organisation's admin, a privileged role, so approval is maker and checker. Staff accounts stay invitation only. A feature flag (auth.self_signup) switches self sign-up off.
+- **Owner set-up.** The owner's own admin account comes from a single-use link emailed to OWNER_EMAIL at deploy, not from a shared password.
 - **Step-up authentication** (fresh MFA within 10 minutes) for: credit approval, changing bank details, approving payouts, changing roles, changing configuration, exporting data, signing documents.
 - Users can see and revoke their active sessions. Admins can force sign-out.
 - Sign-in, failed sign-in, MFA change, password change and session revocation all write audit events, and suspicious patterns raise security alerts.

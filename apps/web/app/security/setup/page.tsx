@@ -8,7 +8,7 @@ export default async function SetupPage() {
   if (s.kind === "anonymous") redirect("/sign-in");
   if (s.kind === "ok" || s.kind === "mfa_verify" || s.kind === "terms") redirect("/security");
   return (
-    <AuthShell title="Set up your second factor" subtitle="Your role requires an authenticator app or a passkey before you can continue.">
+    <AuthShell title="Protect your account" subtitle="One more step before you start: your role needs a passkey or an authenticator app. It takes under a minute.">
       <TotpSetup forced />
     </AuthShell>
   );

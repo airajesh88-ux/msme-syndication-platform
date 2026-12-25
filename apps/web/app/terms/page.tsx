@@ -9,6 +9,7 @@ export default async function TermsPage() {
   const s = await getSessionState();
   if (s.kind === "anonymous") redirect("/sign-in");
   if (s.kind === "no_membership") redirect("/no-access");
+  if (s.kind === "applicant") redirect("/welcome");
   if (s.kind === "mfa_enrol") redirect("/security/setup");
   if (s.kind === "mfa_verify") redirect("/sign-in/verify");
   if (s.kind === "ok") redirect("/");

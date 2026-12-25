@@ -92,6 +92,8 @@ export const PERMISSIONS = {
   "task.reassign": { description: "Reassign tasks to a named person, or hand all of one person's tasks to another", stepUp: false },
   "deal.reassign": { description: "Change a deal's relationship manager", stepUp: false },
   "team.view": { description: "View the team's workload: open tasks per person and role", stepUp: false },
+  // Self sign-up (onboarding redesign)
+  "signup.review": { description: "Review self sign-ups: approve a new borrower, lender or partner profile, or turn it down with a reason", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -120,11 +122,11 @@ export const ROLES = {
     orgType: "platform", name: "Platform admin", description: "Users, organisations, technical settings", privileged: true,
     permissions: ["admin.access", "org.create", "org.update", "user.view", "user.invite", "user.deactivate", "user.force_signout", "user.mfa.reset",
       "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "control.view", "partner.manage", "lender.manage", "lender.view", "audit.read",
-      "audit.verify", "security.view", "security.ip_allowlist.change", "system.health.view", "job.retry"],
+      "audit.verify", "security.view", "security.ip_allowlist.change", "system.health.view", "job.retry", "signup.review"],
   },
   relationship_manager: {
     orgType: "platform", name: "Relationship manager", description: "Leads, borrower contacts, deal creation, tasks", privileged: false,
-    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage", "document.review", "consent.view", "lender.view"],
+    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage", "document.review", "consent.view", "lender.view", "signup.review"],
   },
   credit_analyst: {
     orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
@@ -157,7 +159,7 @@ export const ROLES = {
   risk_compliance: {
     orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
     permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
-      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "grievance.manage", "screening.run", "screening.review", "mis.view", "legal_hold.manage"],
+      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "grievance.manage", "screening.run", "screening.review", "mis.view", "legal_hold.manage", "signup.review"],
   },
   auditor: {
     orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,
@@ -177,7 +179,7 @@ export const ROLES = {
   },
   sales_head: {
     orgType: "platform", name: "Head of sales", description: "Every relationship manager's leads and pipeline, referral partners, deal owner changes", privileged: false,
-    permissions: ["lead.manage", "deal.view", "borrower.view", "task.view", "task.reassign", "deal.reassign", "team.view", "partner.manage", "mis.view", "lender.view"],
+    permissions: ["lead.manage", "deal.view", "borrower.view", "task.view", "task.reassign", "deal.reassign", "team.view", "partner.manage", "mis.view", "lender.view", "signup.review"],
   },
   legal_counsel: {
     orgType: "platform", name: "Legal counsel", description: "Signed documents and agreements for legal review; places and releases legal holds, and changes nothing else", privileged: false,
@@ -216,6 +218,7 @@ export const CHECKER_PERMISSION: Record<string, Permission> = {
   "membership.assign": "user.role.approve",
   "membership.revoke": "user.role.approve",
   "invitation.privileged": "user.role.approve",
+  "signup.approve": "user.role.approve",
   "role_matrix.change": "role.matrix.approve",
   "config.change": "config.approve",
   "lender_profile.change": "lender.profile.approve",

@@ -3,7 +3,7 @@ import { listInvitations, listInviteTargets } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { Badge, btnSecondaryCls, Card, Field, fmtDate, inputCls } from "@/components/ui";
 import { requireSection } from "@/lib/admin-sections";
-import { inviteAction, revokeInvitationAction } from "../actions";
+import { inviteAction, resendInvitationAction, revokeInvitationAction } from "../actions";
 
 export default async function InvitationsPage() {
   const s = await requireSection("invitations");
@@ -13,7 +13,7 @@ export default async function InvitationsPage() {
   return (
     <>
       <h1>Invitations</h1>
-      <p className="text-sm text-slate-600">Invitations work once and expire after 72 hours. Only a hash of each link is stored.</p>
+      <p className="text-sm text-slate-600">Invitations work once and expire after 72 hours; use Send again for a fresh link if one expires or goes astray. Only a hash of each link is stored. Borrowers, lenders and referral partners can also sign up themselves from the sign-in page; staff review those under Sign-ups.</p>
       {targets.orgs.length > 0 && (
         <Card title="Invite someone">
           <ActionForm action={inviteAction} submit="Send invitation" className="grid gap-3 md:grid-cols-2">
@@ -48,9 +48,14 @@ export default async function InvitationsPage() {
                 <td>{state(r)}</td>
                 <td>
                   {!r.acceptedAt && !r.revokedAt && (
-                    <ActionForm action={revokeInvitationAction} submit="Withdraw" submitClassName={btnSecondaryCls}>
-                      <input type="hidden" name="id" value={r.id} />
-                    </ActionForm>
+                    <div className="flex gap-2">
+                      <ActionForm action={resendInvitationAction} submit="Send again" submitClassName={btnSecondaryCls}>
+                        <input type="hidden" name="id" value={r.id} />
+                      </ActionForm>
+                      <ActionForm action={revokeInvitationAction} submit="Withdraw" submitClassName={btnSecondaryCls}>
+                        <input type="hidden" name="id" value={r.id} />
+                      </ActionForm>
+                    </div>
                   )}
                 </td>
               </tr>

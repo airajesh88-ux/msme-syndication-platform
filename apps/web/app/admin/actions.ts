@@ -16,6 +16,7 @@ import {
   resetMfa,
   retryJob,
   revokeInvitation,
+  resendInvitation,
   revokeRole,
   revokeSession,
   runJobNow,
@@ -81,6 +82,10 @@ export async function resetMfaAction(_: unknown, fd: FormData) {
 
 export async function revokeInvitationAction(_: unknown, fd: FormData) {
   return runAction((ctx) => revokeInvitation(ctx, str(fd, "id")), "Invitation withdrawn").then(done("/admin/invitations"));
+}
+
+export async function resendInvitationAction(_: unknown, fd: FormData) {
+  return runAction((ctx) => resendInvitation(ctx, str(fd, "id")), "Sent again with a new link. The old link no longer works.").then(done("/admin/invitations"));
 }
 
 export async function createOrgAction(_: unknown, fd: FormData) {

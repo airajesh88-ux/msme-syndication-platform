@@ -10,6 +10,7 @@ export default async function VerifyPage() {
   if (s.kind === "ok") redirect("/");
   if (s.kind === "mfa_enrol") redirect("/security/setup");
   if (s.kind === "no_membership") redirect("/no-access");
+  if (s.kind === "applicant") redirect("/welcome");
   if (s.kind === "terms") redirect("/terms");
   return (
     <AuthShell title="Confirm it's you" subtitle="Your role needs a second factor for every sign-in.">

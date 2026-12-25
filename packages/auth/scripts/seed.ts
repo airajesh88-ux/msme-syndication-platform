@@ -31,6 +31,7 @@ import {
   vendors,
 } from "@msme/db";
 import { getAuth } from "../src/auth";
+import { ensureOwnerInvitation } from "../src/owner";
 import { completeDemoOnboarding } from "./demo-onboarding";
 import { seedLenders } from "./demo-lenders";
 import { seedMemoDemo } from "./demo-memo";
@@ -234,6 +235,8 @@ export async function seedCrm() {
 async function main() {
   await seedReference();
   console.log(JSON.stringify({ level: "info", msg: "reference data seeded" }));
+  // The owner's own admin account comes from an emailed link, not a shared password (onboarding redesign).
+  await ensureOwnerInvitation().catch((e) => console.warn(JSON.stringify({ level: "warn", msg: "owner set-up link not sent", error: e instanceof Error ? e.message : String(e) })));
   if (process.env.SEED_REFERENCE_ONLY === "1") return;
   const env = process.env.APP_ENV ?? "local";
   const password = process.env.SEED_PASSWORD ?? (env === "local" || env === "test" ? "Synthetic-Pass-2026!" : undefined);

@@ -76,14 +76,19 @@ export async function onboardLender(ctx: RequestContext, raw: z.input<typeof onb
       [org] = await tx.insert(organizations).values({ type: "lender", name: input.newOrgName!, isSynthetic: true, createdBy: ctx.principal.userId }).returning();
       await writeAudit(tx, actorOf(ctx), { action: "org.created", entityType: "organization", entityId: org!.id, after: { name: org!.name, type: "lender" } });
     }
-    const [existing] = await tx.select({ id: lenders.id }).from(lenders).where(eq(lenders.orgId, org!.id));
-    if (existing) throw new DomainError("DUPLICATE", "This organisation is already onboarded as a lender");
-    const feeBps = input.feeBps ?? (await lenderTerms(tx)).default_fee_bps;
-    const [lender] = await tx.insert(lenders).values({ orgId: org!.id, code: await newCode(tx), lenderType: input.lenderType, feeBps, legalName: org!.name, createdBy: ctx.principal.userId }).returning();
-    await writeAudit(tx, actorOf(ctx), { action: "lender.onboarded", entityType: "lender", entityId: lender!.id, after: { orgId: org!.id, code: lender!.code, lenderType: input.lenderType, feeBps } });
-    await notifyOrg(tx, org!.id, "Complete your lender onboarding", "Please add your entity details and authorised signatories in the lender portal so we can verify them and send your agreement.", "lender_admin");
-    return lender!;
+    return createLenderRecordTx(tx, ctx, org!, input.lenderType, input.feeBps);
   });
+}
+
+/** The lender record for an existing lender organisation (staff onboarding and approved self sign-ups). */
+export async function createLenderRecordTx(tx: Tx, ctx: RequestContext, org: { id: string; name: string }, lenderType: LenderType, feeBpsIn?: number) {
+  const [existing] = await tx.select({ id: lenders.id }).from(lenders).where(eq(lenders.orgId, org.id));
+  if (existing) throw new DomainError("DUPLICATE", "This organisation is already onboarded as a lender");
+  const feeBps = feeBpsIn ?? (await lenderTerms(tx)).default_fee_bps;
+  const [lender] = await tx.insert(lenders).values({ orgId: org.id, code: await newCode(tx), lenderType, feeBps, legalName: org.name, createdBy: ctx.principal.userId }).returning();
+  await writeAudit(tx, actorOf(ctx), { action: "lender.onboarded", entityType: "lender", entityId: lender!.id, after: { orgId: org.id, code: lender!.code, lenderType, feeBps } });
+  await notifyOrg(tx, org.id, "Complete your lender onboarding", "Please add your entity details and authorised signatories in the lender portal so we can verify them and send your agreement.", "lender_admin");
+  return lender!;
 }
 
 export async function listLenders(ctx: RequestContext) {

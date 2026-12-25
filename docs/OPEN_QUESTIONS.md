@@ -62,3 +62,10 @@ The Neon database was created in Washington, D.C. (iad1), so the app's functions
 well. With the app in Mumbai and the database in Washington, every database call crossed the world
 and a page took seconds. Before any real borrower or lender data, move both the database and the
 functions to an India region together (decision 3).
+
+## Onboarding redesign (25 Dec 2026)
+- **Self sign-up invites real people's details.** The live app still runs as a synthetic-data proof of concept, with its database in Washington. Profiles created through sign-up are marked as not synthetic. Before announcing sign-up, decide whether to keep the auth.self_signup flag off in production until the India region move and the privacy notice are final.
+- **Real email needs a provider account.** Set EMAIL_PROVIDER (brevo or resend), EMAIL_API_KEY and EMAIL_FROM. Brevo sends from one verified sender address and needs no domain; Resend needs a verified domain. Without these, every email (codes, invitations, approvals) stays in the admin outbox. In-app notices to staff and organisations (notifyRole, notifyOrg) still go to the outbox only; relaying them by email is a follow-up.
+- **Bot protection** is a hidden trap field plus limits (3 codes an hour per email, 10 an hour per network address). A CAPTCHA such as Cloudflare Turnstile needs an account; add it if sign-up attracts automated abuse.
+- **Who reviews sign-ups:** relationship managers, the head of sales, platform admins and risk and compliance (permission signup.review). The second check on a borrower or lender approval needs user.role.approve (platform admin or risk and compliance) and a different person.
+- **A passkey counts as the second factor for the session it is created in** (the device must check its owner when it is made), as a freshly confirmed authenticator code already does, so people are not asked twice in a row.

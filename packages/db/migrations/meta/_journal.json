@@ -239,6 +239,13 @@
       "when": 1798133460382,
       "tag": "0033_items_2_8",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798208966869,
+      "tag": "0034_self_signup",
+      "breakpoints": true
     }
   ]
 }

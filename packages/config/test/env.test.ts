@@ -19,4 +19,9 @@ describe("loadEnv", () => {
   it("rejects a short encryption key", () => {
     expect(() => loadEnv({ ...base, FIELD_ENCRYPTION_KEY: "abc" })).toThrow(/at least 32 characters/);
   });
+  it("needs the key and sender address when an email provider is named", () => {
+    expect(() => loadEnv({ ...base, EMAIL_PROVIDER: "brevo" })).toThrow(/EMAIL_API_KEY and EMAIL_FROM/);
+    expect(loadEnv({ ...base, EMAIL_PROVIDER: "brevo", EMAIL_API_KEY: "k".repeat(20), EMAIL_FROM: "hello@realco.in" }).EMAIL_PROVIDER).toBe("brevo");
+    expect(() => loadEnv({ ...base, OWNER_EMAIL: "not-an-email" })).toThrow(/OWNER_EMAIL/);
+  });
 });

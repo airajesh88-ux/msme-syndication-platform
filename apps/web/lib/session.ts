@@ -5,7 +5,7 @@ import { cache } from "react";
 import { and, eq } from "drizzle-orm";
 import type { Principal } from "@msme/authz";
 import { authAudit, checkSessionRules, getAuth } from "@msme/auth";
-import { loadPrincipal, listUserOrgs, termsStatus, type PlatformTerms, type RequestContext, type UserOrg } from "@msme/core";
+import { loadPrincipal, listUserOrgs, mySignupStatus, termsStatus, type PlatformTerms, type RequestContext, type UserOrg } from "@msme/core";
 import { authPasskey, authSession, SYSTEM_CONTEXT, withTenant, type OrgType } from "@msme/db";
 
 export const ACTIVE_ORG_COOKIE = "msme_org";
@@ -14,6 +14,7 @@ const SESSION_EXTEND_SECONDS = 30 * 60;
 export type SessionState =
   | { kind: "anonymous"; reason?: "idle" | "expired" | "inactive" }
   | { kind: "no_membership"; user: SessionUser }
+  | { kind: "applicant"; user: SessionUser }
   | { kind: "mfa_enrol"; user: SessionUser; principal: Principal }
   | { kind: "mfa_verify"; user: SessionUser; principal: Principal }
   | { kind: "terms"; user: SessionUser; principal: Principal; terms: PlatformTerms; acceptedVersion: string | null }
@@ -69,7 +70,18 @@ export const getSessionState = cache(async (): Promise<SessionState> => {
     termsStatus(rawUser.id),
   ]);
   const user: SessionUser = { id: rawUser.id, name: rawUser.name, email: rawUser.email, twoFactorEnabled: Boolean(rawUser.twoFactorEnabled), hasPasskey: passkeys.length > 0 };
-  if (!principal) return { kind: "no_membership", user };
+  if (!principal) {
+    // Someone who signed up themselves and is not approved yet works on their profile at /welcome.
+    const signup = await mySignupStatus(rawUser.id);
+    if (!signup || signup === "approved") return { kind: "no_membership", user };
+    // Applicants get the same rolling 30-minute idle window as other external users.
+    if (Date.now() - new Date(session.updatedAt).getTime() > 30_000) {
+      await withTenant(SYSTEM_CONTEXT, (tx) =>
+        tx.update(authSession).set({ updatedAt: new Date(), expiresAt: new Date(Date.now() + SESSION_EXTEND_SECONDS * 1000) }).where(eq(authSession.id, session.id)),
+      );
+    }
+    return { kind: "applicant", user };
+  }
 
   const now = Date.now();
   const lastActive = new Date(session.updatedAt).getTime();
@@ -103,6 +115,8 @@ export async function requireSession(): Promise<Extract<SessionState, { kind: "o
       redirect(s.reason ? `/sign-in?reason=${s.reason}` : "/sign-in");
     case "no_membership":
       redirect("/no-access");
+    case "applicant":
+      redirect("/welcome");
     case "mfa_enrol":
       redirect("/security/setup");
     case "mfa_verify":

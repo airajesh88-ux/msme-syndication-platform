@@ -5,6 +5,7 @@ export function workspaceLinks(p: Principal) {
   const out: { key: string; href: string; label: string }[] = [];
   const has = (perm: Parameters<typeof hasPermissionInActiveOrg>[1]) => hasPermissionInActiveOrg(p, perm);
   if (p.activeOrgType === "platform") {
+    if (has("signup.review")) out.push({ key: "signups", href: "/staff/signups", label: "Sign-ups" });
     if (has("lead.manage")) out.push({ key: "leads", href: "/staff/leads", label: "Leads" });
     if (has("deal.view")) out.push({ key: "deals", href: "/staff/deals", label: "Deals" });
     if (has("partner.manage")) out.push({ key: "partners", href: "/staff/partners", label: "Partners" });

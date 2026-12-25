@@ -47,17 +47,22 @@ export async function onboardPartner(ctx: RequestContext, raw: z.input<typeof on
       [org] = await tx.insert(organizations).values({ type: "partner", name: input.newOrgName!, isSynthetic: true, createdBy: ctx.principal.userId }).returning();
       await writeAudit(tx, actorOf(ctx), { action: "org.created", entityType: "organization", entityId: org!.id, after: { name: org!.name, type: "partner" } });
     }
-    const [existing] = await tx.select().from(referralPartners).where(eq(referralPartners.orgId, org!.id));
-    if (existing) throw new DomainError("DUPLICATE", "This organisation is already a referral partner");
-    const feeBps = input.feeBps ?? (await mandateTerms(tx)).default_referral_fee_bps;
-    const code = await newCode(tx);
-    const [partner] = await tx.insert(referralPartners).values({ orgId: org!.id, code, feeBps, createdBy: ctx.principal.userId }).returning();
-    const body = referralAgreementText({ partnerName: org!.name, code, feeBps, issuedAt: new Date(), version: 1 });
-    await tx.insert(referralAgreements).values({ partnerId: partner!.id, orgId: org!.id, docVersion: 1, feeBps, body, sha256: sha256(body), createdBy: ctx.principal.userId });
-    await writeAudit(tx, actorOf(ctx), { action: "partner.onboarded", entityType: "referral_partner", entityId: partner!.id, after: { orgId: org!.id, code, feeBps } });
-    await notifyOrg(tx, org!.id, "Your referral agreement is ready", "Your referral agreement with the arranger is ready to review and accept in the partner portal.");
-    return partner!;
+    return createPartnerRecordTx(tx, ctx, org!, input.feeBps);
   });
+}
+
+/** The referral partner record and its agreement for an existing partner organisation (staff onboarding and approved self sign-ups). */
+export async function createPartnerRecordTx(tx: Tx, ctx: RequestContext, org: { id: string; name: string }, feeBpsIn?: number) {
+  const [existing] = await tx.select().from(referralPartners).where(eq(referralPartners.orgId, org.id));
+  if (existing) throw new DomainError("DUPLICATE", "This organisation is already a referral partner");
+  const feeBps = feeBpsIn ?? (await mandateTerms(tx)).default_referral_fee_bps;
+  const code = await newCode(tx);
+  const [partner] = await tx.insert(referralPartners).values({ orgId: org.id, code, feeBps, createdBy: ctx.principal.userId }).returning();
+  const body = referralAgreementText({ partnerName: org.name, code, feeBps, issuedAt: new Date(), version: 1 });
+  await tx.insert(referralAgreements).values({ partnerId: partner!.id, orgId: org.id, docVersion: 1, feeBps, body, sha256: sha256(body), createdBy: ctx.principal.userId });
+  await writeAudit(tx, actorOf(ctx), { action: "partner.onboarded", entityType: "referral_partner", entityId: partner!.id, after: { orgId: org.id, code, feeBps } });
+  await notifyOrg(tx, org.id, "Your referral agreement is ready", "Your referral agreement with the arranger is ready to review and accept in the partner portal.");
+  return partner!;
 }
 
 export async function listPartners(ctx: RequestContext) {
