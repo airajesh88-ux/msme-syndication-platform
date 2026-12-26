@@ -7,6 +7,7 @@ import {
   ROLES,
   SOD_RULES,
   evaluate,
+  hasPermissionInActiveOrg,
   seededPermissionsFor,
   type Permission,
   type Principal,
@@ -17,6 +18,8 @@ const ORG = { platform: "00000000-0000-7000-8000-000000000001", lender: "0000000
 const seeded = new Map(ALL_ROLES.map((r) => [r, new Set<string>(seededPermissionsFor(r))]));
 const now = new Date("2026-12-23T10:00:00Z");
 const fresh = new Date(now.getTime() - 60_000);
+/** Every fact the SoD rules and the delegation limit read, set to "nobody" so only the role grant decides. */
+const ALL_FACTS = { amountPaise: 0n, preparedBy: null, originatedBy: null, bankAccountChangedBy: [], createdBy: null, makerId: null, targetUserId: null, raisedBy: null };
 
 function principal(role: RoleKey, over: Partial<Principal> = {}): Principal {
   const orgType = ROLES[role].orgType;
@@ -36,7 +39,7 @@ describe("permission matrix: every role × every permission", () => {
     const expected = new Set(seededPermissionsFor(role));
     it(`${role} gets exactly its seeded permissions`, () => {
       for (const perm of ALL_PERMISSIONS) {
-        const d = evaluate(principal(role), perm, {}, now);
+        const d = evaluate(principal(role), perm, ALL_FACTS, now);
         expect({ perm, allowed: d.allowed }).toEqual({ perm, allowed: expected.has(perm) });
       }
     });
@@ -62,7 +65,7 @@ describe("permission matrix: every role × every permission", () => {
       ["credit_head", "config.approve"], ["risk_compliance", "payout.approve"], ["risk_compliance", "memo.approve"],
       ["support", "deal.create"], ["auditor", "audit.export"],
     ];
-    for (const [r, p] of cannot) expect(evaluate(principal(r), p, {}, now).allowed, `${r} ${p}`).toBe(false);
+    for (const [r, p] of cannot) expect(evaluate(principal(r), p, ALL_FACTS, now).allowed, `${r} ${p}`).toBe(false);
   });
 
   it("a role only works in an organisation of its own type", () => {
@@ -86,8 +89,16 @@ describe("tenant scope and attributes", () => {
   });
   it("delegation-of-authority limit blocks approvals above the limit", () => {
     const p = principal("credit_officer");
-    expect(evaluate(p, "memo.approve", { amountPaise: 10_000_000_000n }, now).allowed).toBe(true);
-    expect(evaluate(p, "memo.approve", { amountPaise: 10_000_000_001n }, now)).toMatchObject({ code: "OVER_LIMIT" });
+    expect(evaluate(p, "memo.approve", { ...ALL_FACTS, amountPaise: 10_000_000_000n }, now).allowed).toBe(true);
+    expect(evaluate(p, "memo.approve", { ...ALL_FACTS, amountPaise: 10_000_000_001n }, now)).toMatchObject({ code: "OVER_LIMIT" });
+  });
+  it("an approval checked without the deal amount is refused, not waved through", () => {
+    const { amountPaise: _a, ...noAmount } = ALL_FACTS;
+    expect(evaluate(principal("credit_officer"), "memo.approve", noAmount, now)).toMatchObject({ code: "OVER_LIMIT" });
+  });
+  it("committee votes are not capped by an individual approval limit", () => {
+    const p = principal("credit_committee_member", { memberships: [{ orgId: ORG.platform, orgType: "platform", roleKey: "credit_committee_member", approvalLimitPaise: null }] });
+    expect(evaluate(p, "credit.vote", { ...ALL_FACTS, amountPaise: 50_000_000_000n }, now).allowed).toBe(true);
   });
   it("agency users only work assigned files", () => {
     const p = principal("agency_user");
@@ -111,8 +122,8 @@ describe("step-up authentication", () => {
   it("sensitive permissions need MFA within 10 minutes", () => {
     for (const perm of ALL_PERMISSIONS.filter((p) => PERMISSIONS[p].stepUp)) {
       const stale = principal("super_admin", { mfaVerifiedAt: new Date(now.getTime() - 11 * 60_000) });
-      expect(evaluate(stale, perm, {}, now), perm).toMatchObject({ code: "STEP_UP_REQUIRED" });
-      expect(evaluate(principal("super_admin"), perm, {}, now).allowed, perm).toBe(true);
+      expect(evaluate(stale, perm, ALL_FACTS, now), perm).toMatchObject({ code: "STEP_UP_REQUIRED" });
+      expect(evaluate(principal("super_admin"), perm, ALL_FACTS, now).allowed, perm).toBe(true);
     }
   });
   it("non-sensitive permissions do not", () => {
@@ -138,10 +149,10 @@ describe("segregation of duties (SPEC 5.5): each rule passes and blocks", () => 
   ];
   for (const c of cases) {
     it(`${c.rule} ${c.perm}: allowed for someone else`, () => {
-      expect(evaluate(principal(c.role), c.perm, c.allowed, now).allowed).toBe(true);
+      expect(evaluate(principal(c.role), c.perm, { ...ALL_FACTS, ...c.allowed }, now).allowed).toBe(true);
     });
     it(`${c.rule} ${c.perm}: blocked for the same person`, () => {
-      expect(evaluate(principal(c.role), c.perm, c.blocked, now)).toMatchObject({ allowed: false, code: "SOD", rule: c.rule });
+      expect(evaluate(principal(c.role), c.perm, { ...ALL_FACTS, ...c.blocked }, now)).toMatchObject({ allowed: false, code: "SOD", rule: c.rule });
     });
   }
   it("every SoD rule has a test case", () => {
@@ -149,6 +160,26 @@ describe("segregation of duties (SPEC 5.5): each rule passes and blocks", () => 
     for (const r of SOD_RULES) expect(tested.has(r.id), r.id).toBe(true);
   });
   it("even super_admin is bound by SoD", () => {
-    expect(evaluate(principal("super_admin"), "memo.approve", { preparedBy: actor }, now)).toMatchObject({ code: "SOD" });
+    expect(evaluate(principal("super_admin"), "memo.approve", { ...ALL_FACTS, preparedBy: actor }, now)).toMatchObject({ code: "SOD", rule: "SOD-1" });
+  });
+  it("a check that omits a fact its rule reads is refused (fails closed)", () => {
+    for (const r of SOD_RULES) {
+      for (const fact of r.facts) {
+        const { [fact]: _omitted, ...partial } = ALL_FACTS as Record<string, unknown>;
+        expect(evaluate(principal("super_admin"), r.appliesTo[0]!, partial, now), `${r.id} without ${fact}`).toMatchObject({ allowed: false, code: "SOD" });
+      }
+    }
+  });
+  it("actions on no single record say so explicitly", () => {
+    expect(evaluate(principal("finance_ops"), "payout.approve", { noSubject: true }, now).allowed).toBe(true);
+    expect(evaluate(principal("finance_ops"), "payout.approve", {}, now)).toMatchObject({ allowed: false, code: "SOD" });
+  });
+});
+
+describe("role checks outside evaluate()", () => {
+  it("hasPermissionInActiveOrg ignores a role that does not belong to the active organisation's type", () => {
+    const p = principal("credit_officer", { activeOrgType: "lender" });
+    expect(hasPermissionInActiveOrg(principal("credit_officer"), "memo.approve")).toBe(true);
+    expect(hasPermissionInActiveOrg(p, "memo.approve")).toBe(false);
   });
 });

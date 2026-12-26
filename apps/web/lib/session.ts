@@ -7,6 +7,7 @@ import type { Principal } from "@msme/authz";
 import { authAudit, checkSessionRules, getAuth } from "@msme/auth";
 import { loadPrincipal, listUserOrgs, mySignupStatus, termsStatus, type PlatformTerms, type RequestContext, type UserOrg } from "@msme/core";
 import { authPasskey, authSession, SYSTEM_CONTEXT, withTenant, type OrgType } from "@msme/db";
+import { clientIp } from "@msme/config";
 
 export const ACTIVE_ORG_COOKIE = "msme_org";
 const SESSION_EXTEND_SECONDS = 30 * 60;
@@ -31,7 +32,7 @@ export interface SessionUser {
 export async function requestMeta() {
   const h = await headers();
   return {
-    ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h.get("x-real-ip") ?? null,
+    ip: clientIp(h),
     userAgent: h.get("user-agent"),
     requestId: h.get("x-request-id"),
   };

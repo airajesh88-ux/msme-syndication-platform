@@ -83,13 +83,19 @@ export function evaluate(p: Principal, permission: Permission, resource: Resourc
   if (resource.assignedOrgIds && p.activeOrgType === "agency" && !resource.assignedOrgIds.includes(p.activeOrgId)) {
     return { allowed: false, code: "NOT_ASSIGNED", reason: "This file is not assigned to your organisation" };
   }
-  if ((permission === "memo.approve" || permission === "credit.vote") && resource.amountPaise != null) {
+  // Delegation of authority applies to single approvers. Committee votes have no individual limit:
+  // the committee exists for amounts above every approver's limit (SPEC 5.3, credit.doa_limits).
+  if (permission === "memo.approve") {
+    if (resource.amountPaise == null) {
+      // Fail closed: an approval checked without the deal amount could skip the limit.
+      return { allowed: false, code: "OVER_LIMIT", reason: "The amount could not be checked against your delegated approval limit" };
+    }
     const limit = granting.reduce<bigint | null>((max, m) => {
       const l = m.approvalLimitPaise ?? null;
       if (l == null) return max;
       return max == null || l > max ? l : max;
     }, null);
-    if (permission === "memo.approve" && (limit == null || resource.amountPaise > limit)) {
+    if (limit == null || resource.amountPaise > limit) {
       return { allowed: false, code: "OVER_LIMIT", reason: "The amount is above your delegated approval limit" };
     }
   }
@@ -117,7 +123,8 @@ export function can(p: Principal, permission: Permission, resource: ResourceFact
 
 /** True when the role grants the permission without considering step-up or resource facts. */
 export function hasPermissionInActiveOrg(p: Principal, permission: Permission): boolean {
-  return rolesInActiveOrg(p).some((m) => p.rolePermissions.get(m.roleKey)?.has(permission));
+  // Same role test as evaluate(): the role must belong to the active organisation's type.
+  return rolesInActiveOrg(p).some((m) => ROLES[m.roleKey]?.orgType === p.activeOrgType && p.rolePermissions.get(m.roleKey)?.has(permission));
 }
 
 /** Namespaced form used across the codebase: authz.require(principal, permission, resource). */

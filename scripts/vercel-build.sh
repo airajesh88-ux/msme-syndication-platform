@@ -23,6 +23,9 @@ if [ "$ENVIRONMENT" = "production" ]; then
     echo "Build stopped: production needs CRON_SECRET of at least 16 characters so the daily jobs can run." >&2
     exit 1
   fi
+  if [ "$(printf %s "$CRON_SECRET" | wc -c)" -lt 32 ]; then
+    echo "Warning: CRON_SECRET is shorter than 32 characters. A longer random value is recommended; change it in Vercel and redeploy." >&2
+  fi
   if [ -z "$BLOB_STORE_ID" ] && [ -z "$BLOB_READ_WRITE_TOKEN" ]; then
     echo "Build stopped: production keeps files in a private Vercel Blob store; connect one to the project." >&2
     exit 1

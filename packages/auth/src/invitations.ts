@@ -6,6 +6,7 @@ import { getEmail, hashToken, DomainError } from "@msme/core";
 import { uuidv7 } from "uuidv7";
 import { getAuth } from "./auth";
 import { isBreachedPassword, passwordProblems } from "./passwords";
+import { clientIp } from "@msme/config";
 
 export type InvitationState = "valid" | "expired" | "used" | "revoked" | "not_found";
 
@@ -109,7 +110,7 @@ export async function acceptInvitation(input: AcceptInput) {
       .insert(memberships)
       .values({ orgId: invitation.orgId, userId: user.id, roleKey: invitation.roleKey, createdBy: user.id, updatedBy: user.id })
       .returning();
-    await writeAudit(tx, { userId: user.id, orgId: invitation.orgId, ip: input.headers.get("x-forwarded-for"), userAgent: input.headers.get("user-agent") }, {
+    await writeAudit(tx, { userId: user.id, orgId: invitation.orgId, ip: clientIp(input.headers), userAgent: input.headers.get("user-agent") }, {
       action: "invitation.accepted",
       entityType: "invitation",
       entityId: invitation.id,

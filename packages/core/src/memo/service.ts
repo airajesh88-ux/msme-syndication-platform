@@ -50,7 +50,8 @@ async function currentMemoTx(tx: Tx, dealId: string) {
   return { memo, changes, stillValid: memo.verified && changes.length === 0 };
 }
 
-async function submittedBy(tx: Tx, dealId: string) {
+/** Who sent the deal for approval (the memo's preparer for separation of duties). */
+export async function submittedBy(tx: Tx, dealId: string) {
   const [w] = await tx.select({ id: workflowInstances.id }).from(workflowInstances).where(and(eq(workflowInstances.entityType, "deal"), eq(workflowInstances.entityId, dealId)));
   const [t] = await tx.select({ actor: workflowTransitions.actorUserId }).from(workflowTransitions).where(and(eq(workflowTransitions.instanceId, w!.id), eq(workflowTransitions.toState, "in_approval"))).orderBy(desc(workflowTransitions.occurredAt)).limit(1);
   return t?.actor ?? null;

@@ -6,6 +6,7 @@ import { createSignupDraftTx, DomainError, getEmail, isFlagEnabled } from "@msme
 import { getAuth } from "./auth";
 import { authAudit } from "./audit-hooks";
 import { isBreachedPassword, passwordProblems } from "./passwords";
+import { clientIp } from "@msme/config";
 
 /**
  * Self sign-up (onboarding redesign). The person proves they control the email address with a
@@ -108,7 +109,7 @@ export async function completeSignup(input: CompleteSignupInput) {
   await assertOpen();
   const email = normalise(input.email);
   const name = input.name.trim();
-  const ip = input.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+  const ip = clientIp(input.headers);
   const meta = { ip, userAgent: input.headers.get("user-agent") };
   if (!isSignupProfile(input.profileType)) throw new DomainError("INVALID", "Pick borrower, lender or referral partner");
   if (name.length < 2 || name.length > 120) throw new DomainError("INVALID", "Enter your full name");

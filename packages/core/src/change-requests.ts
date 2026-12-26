@@ -100,7 +100,10 @@ export async function rejectChangeRequest(ctx: RequestContext, id: string, comme
   return act(
     ctx,
     CHECKER_PERMISSION[type]!,
-    async (tx) => ({ makerId: (await loadPending(tx, id)).makerId }),
+    async (tx) => {
+      const cr = await loadPending(tx, id);
+      return { makerId: cr.makerId, targetUserId: (cr.payload as { targetUserId?: string | null }).targetUserId ?? null, orgId: cr.orgId };
+    },
     async (tx) => {
       const cr = await loadPending(tx, id);
       await rejecters.get(cr.type)?.(tx, cr.payload, cr, ctx);

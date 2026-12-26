@@ -31,7 +31,7 @@ import { act, actorOf, DomainError, read, type RequestContext } from "../context
 import { notifyRole } from "../controls/exceptions";
 import { notifyOrg } from "../crm/notify";
 import { getStorage } from "../documents/storage";
-import { renderMemo } from "../memo/service";
+import { renderMemo, submittedBy } from "../memo/service";
 import { simplePdf } from "../memo/pdf";
 import type { Figure } from "../memo/figures";
 import type { LenderProfile } from "../lenders/profile-schema";
@@ -685,7 +685,7 @@ export async function approveTermChanges(ctx: RequestContext, input: { dealId: s
     "memo.approve",
     async (tx) => {
       const { deal } = await dealState(tx, input.dealId);
-      return { amountPaise: deal.amountPaise, originatedBy: deal.createdBy ?? deal.ownerUserId };
+      return { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, input.dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
     },
     async (tx) => {
       const { deal } = await dealState(tx, input.dealId);

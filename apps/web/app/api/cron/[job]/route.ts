@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { DAILY_JOBS, JOBS, runJob } from "@msme/core";
 
@@ -6,8 +6,9 @@ import { DAILY_JOBS, JOBS, runJob } from "@msme/core";
 export async function GET(req: Request, { params }: { params: Promise<{ job: string }> }) {
   const secret = process.env.CRON_SECRET;
   const auth = req.headers.get("authorization") ?? "";
-  const expected = `Bearer ${secret}`;
-  if (!secret || auth.length !== expected.length || !timingSafeEqual(Buffer.from(auth), Buffer.from(expected))) {
+  // Compare fixed-length digests, so neither the comparison time nor an early length check says anything about the secret.
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  if (!secret || !timingSafeEqual(digest(auth), digest(`Bearer ${secret}`))) {
     return NextResponse.json({ error: "Not allowed" }, { status: 401 });
   }
   const { job } = await params;

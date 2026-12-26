@@ -21,6 +21,7 @@ import {
 import { getEmail, getSms } from "@msme/core";
 import { currentPhoneRequest, OTP_TEMPLATE_ID } from "./phone-context";
 import { authAudit, findUserByEmail, findUserById, isLocked, recordFailure, resetFailures } from "./audit-hooks";
+import { clientIp } from "@msme/config";
 
 const MFA_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code", "/passkey/verify-authentication"]);
 
@@ -48,7 +49,7 @@ async function markFirstPasskeyVerified(userId: string, sessionId: string | null
 function meta(ctx: { request?: Request; headers?: Headers } | undefined) {
   const h = ctx?.headers ?? ctx?.request?.headers;
   return {
-    ip: h?.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h?.get("x-real-ip") ?? null,
+    ip: clientIp(h),
     userAgent: h?.get("user-agent") ?? null,
   };
 }
@@ -81,7 +82,8 @@ function buildAuth() {
       useSecureCookies: isProd,
       cookiePrefix: "msme",
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure: isProd },
-      ipAddress: { ipAddressHeaders: ["x-forwarded-for", "x-real-ip"] },
+      // Vercel sets x-vercel-forwarded-for itself; elsewhere the proxy in front must overwrite x-forwarded-for.
+      ipAddress: { ipAddressHeaders: ["x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip"] },
     },
     // Invite-only: nobody can self-register (SPEC 5.2). Accounts are created when an invitation is accepted.
     emailAndPassword: {
@@ -159,8 +161,13 @@ function buildAuth() {
           const email = (ctx.body as { email?: string } | undefined)?.email;
           if (email) {
             const u = await findUserByEmail(email);
-            if (u && isLocked(u)) throw new APIError("TOO_MANY_REQUESTS", { message: "Account locked after failed attempts. Try again in 15 minutes." });
-            if (u && u.status !== "active") throw new APIError("FORBIDDEN", { message: "This account is not active" });
+            // A locked or inactive account is refused before any credential is checked, with the same
+            // answer a wrong password or code gets, so nobody can learn an account's state from its email.
+            if (u && (isLocked(u) || u.status !== "active")) {
+              if (ctx.path === "/email-otp/send-verification-otp") return ctx.json({ success: true });
+              if (ctx.path === "/sign-in/email-otp") throw new APIError("BAD_REQUEST", { message: "Invalid OTP", code: "INVALID_OTP" });
+              throw new APIError("UNAUTHORIZED", { message: "Invalid email or password", code: "INVALID_EMAIL_OR_PASSWORD" });
+            }
           }
         }
       }),
@@ -171,14 +178,15 @@ function buildAuth() {
         if (ctx.path === "/sign-in/email") {
           const email = (ctx.body as { email?: string } | undefined)?.email;
           const u = email ? await findUserByEmail(email) : null;
-          if (failed && u && (returned as APIError).status !== "TOO_MANY_REQUESTS") await recordFailure(u.id, m, "password");
+          // Attempts while locked or inactive were refused unchecked: they neither count nor extend the lock.
+          if (failed && u && (returned as APIError).status !== "TOO_MANY_REQUESTS" && !isLocked(u) && u.status === "active") await recordFailure(u.id, m, "password");
           if (failed && !u) await authAudit("auth.sign_in.failed", null, m, { reason: "unknown email" });
           if (!failed && u && (returned as { twoFactorRedirect?: boolean })?.twoFactorRedirect) await authAudit("auth.sign_in.mfa_pending", u.id, m);
         }
         if (ctx.path === "/sign-in/email-otp" && failed) {
           const email = (ctx.body as { email?: string } | undefined)?.email;
           const u = email ? await findUserByEmail(email) : null;
-          if (u) await recordFailure(u.id, m, "otp");
+          if (u && !isLocked(u) && u.status === "active") await recordFailure(u.id, m, "otp");
         }
         if ((ctx.path === "/two-factor/verify-totp" || ctx.path === "/two-factor/verify-backup-code") && failed) {
           const userId = ctx.context.session?.user.id;

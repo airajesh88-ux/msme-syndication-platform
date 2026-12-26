@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { authSession, SYSTEM_CONTEXT, withTenant } from "@msme/db";
 import { getAuth } from "./auth";
 import { authAudit, recordFailure } from "./audit-hooks";
+import { clientIp } from "@msme/config";
 
 /**
  * Step-up authentication (SPEC 5.2): verifies a fresh TOTP code for the signed-in session
@@ -15,10 +16,10 @@ export async function stepUpWithTotp(headers: Headers, code: string): Promise<{ 
   try {
     await auth.api.verifyTOTP({ headers, body: { code } });
   } catch (err) {
-    await recordFailure(session.user.id, { ip: headers.get("x-forwarded-for"), userAgent: headers.get("user-agent") }, "totp");
+    await recordFailure(session.user.id, { ip: clientIp(headers), userAgent: headers.get("user-agent") }, "totp");
     return { ok: false, message: err instanceof Error ? err.message : "That code is not right" };
   }
   await withTenant(SYSTEM_CONTEXT, (tx) => tx.update(authSession).set({ mfaVerifiedAt: new Date() }).where(eq(authSession.id, session.session.id)));
-  await authAudit("auth.step_up", session.user.id, { ip: headers.get("x-forwarded-for"), userAgent: headers.get("user-agent") });
+  await authAudit("auth.step_up", session.user.id, { ip: clientIp(headers), userAgent: headers.get("user-agent") });
   return { ok: true };
 }

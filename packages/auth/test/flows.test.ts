@@ -77,8 +77,12 @@ describe("lockout and rate limits (M1)", () => {
     const email = "committee@arranger.example.test";
     const b = new Browser("203.0.113.55");
     for (let i = 0; i < 5; i++) await b.call("/sign-in/email", { email, password: "wrong-password-123" });
+    // While locked, even the right password gets the same answer as a wrong one (no account-state leak).
+    const wrong = await new Browser("203.0.113.56").call("/sign-in/email", { email: "nobody@arranger.example.test", password: "wrong-password-123" });
     const r = await b.call("/sign-in/email", { email, password: PW });
-    expect(r.status).toBe(429);
+    expect(r.status).toBe(401);
+    expect(r.status).toBe(wrong.status);
+    expect(r.json).toEqual(wrong.json);
     const [u] = await getDb().select().from(authUser).where(eq(authUser.email, email));
     expect(u!.lockedUntil!.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
     const alert = await getDb().execute(sql`select count(*)::int n from audit_events where action = 'security.alert.account_locked' and entity_id = ${u!.id}`);
@@ -95,7 +99,11 @@ describe("lockout and rate limits (M1)", () => {
     await setUserStatus(admin, await userId(email), "deactivated", "Left the company");
     expect(await getDb().select().from(authSession).where(eq(authSession.userId, await userId(email)))).toHaveLength(0);
     const again = await new Browser().call("/sign-in/email", { email, password: PW });
-    expect(again.status).toBe(403);
+    expect(again.status).toBe(401);
+    expect(again.json).toMatchObject({ code: "INVALID_EMAIL_OR_PASSWORD" });
+    // A code is not sent either, but the answer looks the same as for an active account.
+    const otp = await new Browser().call("/email-otp/send-verification-otp", { email, type: "sign-in" });
+    expect(otp.status).toBe(200);
     await setUserStatus(admin, await userId(email), "active", "Rejoined for test");
   });
 
@@ -126,6 +134,13 @@ describe("session rules (M1)", () => {
     expect(checkSessionRules(s, admin!, false)).toBe("mfa_enrol");
     expect(checkSessionRules(s, admin!, true)).toBe("mfa_verify");
     expect(checkSessionRules(s, finance!, false)).toBe("ok");
+  });
+
+  it("a principal with no membership gets the strictest rules, not unlimited ones", () => {
+    const now = Date.now();
+    const none = { memberships: [] };
+    expect(checkSessionRules({ createdAt: new Date(now), updatedAt: new Date(now - 16 * 60_000), mfaVerifiedAt: new Date() }, none, true, now)).toBe("idle");
+    expect(checkSessionRules({ createdAt: new Date(now), updatedAt: new Date(now), mfaVerifiedAt: null }, none, false, now)).toBe("mfa_enrol");
   });
 });
 

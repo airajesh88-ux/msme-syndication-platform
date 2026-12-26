@@ -15,7 +15,21 @@ const globalForDb = globalThis as unknown as { __msmePool?: pg.Pool; __msmeDb?: 
  * verify-full and warns about on every cold start. Saying verify-full keeps the same, stricter
  * behaviour without the warning filling the error logs.
  */
-function normaliseSslMode(url: string) {
+export function normaliseSslMode(url: string, env = process.env.APP_ENV ?? "local") {
+  // A connection without TLS (or one that would quietly fall back to plain text) is only for a database on this machine.
+  if (/[?&]sslmode=(disable|allow)(?=&|$)/.test(url) && env !== "local" && env !== "test") {
+    throw new Error(`DATABASE_URL turns TLS off (sslmode=disable or allow), which is only allowed when APP_ENV is local or test (it is ${env})`);
+  }
+  if (!/[?&]sslmode=/.test(url) && env !== "local" && env !== "test") {
+    // A hosted URL that names no TLS mode would connect in plain text; insist on verified TLS instead.
+    let host = "";
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      /* not a URL the checks below can read; leave it to the driver */
+    }
+    if (host && !["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) return `${url}${url.includes("?") ? "&" : "?"}sslmode=verify-full`;
+  }
   return url.replace(/([?&])sslmode=(prefer|require|verify-ca)(?=&|$)/, "$1sslmode=verify-full");
 }
 

@@ -1,4 +1,4 @@
-# Secret scanning (gitleaks). The default rules apply; the files below hold values that exist only
+# Secret scanning (gitleaks). The default rules apply. The exceptions below hold values that exist only
 # for automated tests against throwaway databases (CI-only keys, synthetic test-user passwords).
 [extend]
 useDefault = true
@@ -6,8 +6,12 @@ useDefault = true
 [allowlist]
 description = "Test-only values"
 paths = [
-  '''^\.github/workflows/ci\.yml$''',
   '''^packages/auth/vitest\.config\.ts$''',
   '''^packages/auth/test/.*\.test\.ts$''',
   '''^apps/web/e2e/.*\.ts$''',
+]
+# The CI workflow is scanned like any other file; only its named throwaway test values are exempt,
+# so a real secret pasted into the workflow is still caught.
+regexes = [
+  '''ci-(only-[a-z-]+|cron-secret|outbox-key)-0123456789''',
 ]

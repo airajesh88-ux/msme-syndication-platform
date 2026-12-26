@@ -92,6 +92,29 @@ resource "aws_ecs_task_definition" "web" {
   }])
 }
 
+# The daily jobs task only calls the app's protected cron endpoint, so it gets only CRON_SECRET:
+# its own execution role reads that one secret, and it has no task role (no S3 or KMS access).
+resource "aws_iam_role" "jobs_execution" {
+  name               = "${local.name}-jobs-execution"
+  assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "jobs_execution" {
+  role       = aws_iam_role.jobs_execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+resource "aws_iam_role_policy" "jobs_execution_secret" {
+  role = aws_iam_role.jobs_execution.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [aws_secretsmanager_secret.app["CRON_SECRET"].arn] },
+      { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [aws_kms_key.data.arn] },
+    ]
+  })
+}
+
 # The same image runs the daily jobs (audit chain, deadlines, reconciliation, monitoring, complaints).
 resource "aws_ecs_task_definition" "jobs" {
   family                   = "${local.name}-jobs"
@@ -99,8 +122,7 @@ resource "aws_ecs_task_definition" "jobs" {
   network_mode             = "awsvpc"
   cpu                      = 512
   memory                   = 1024
-  execution_role_arn       = aws_iam_role.execution.arn
-  task_role_arn            = aws_iam_role.task.arn
+  execution_role_arn       = aws_iam_role.jobs_execution.arn
   runtime_platform {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
@@ -109,10 +131,11 @@ resource "aws_ecs_task_definition" "jobs" {
     name      = "jobs"
     image     = var.image
     essential = true
-    # Calls the same protected endpoint Vercel Cron calls today.
-    command          = ["sh", "-c", "wget -q -O- --header \"authorization: Bearer $CRON_SECRET\" https://${var.domain_name}/api/cron/daily"]
-    environment      = local.container_env
-    secrets          = local.container_secrets
+    # Calls the same protected endpoint Vercel Cron calls today. The secret is read from the
+    # environment inside node, so it never appears in a command line or the process list.
+    command          = ["node", "-e", "fetch(process.env.JOBS_URL,{headers:{authorization:'Bearer '+process.env.CRON_SECRET}}).then(r=>{console.log('daily jobs',r.status);process.exit(r.ok?0:1)}).catch(e=>{console.error(e.message);process.exit(1)})"]
+    environment      = [{ name = "JOBS_URL", value = "https://${var.domain_name}/api/cron/daily" }]
+    secrets          = [{ name = "CRON_SECRET", valueFrom = aws_secretsmanager_secret.app["CRON_SECRET"].arn }]
     logConfiguration = { logDriver = "awslogs", options = { awslogs-group = aws_cloudwatch_log_group.app.name, awslogs-region = var.region, awslogs-stream-prefix = "jobs" } }
   }])
 }
@@ -174,14 +197,14 @@ resource "aws_iam_role_policy" "scheduler" {
     Version = "2012-10-17"
     Statement = [
       { Effect = "Allow", Action = ["ecs:RunTask"], Resource = [aws_ecs_task_definition.jobs.arn_without_revision, "${aws_ecs_task_definition.jobs.arn_without_revision}:*"] },
-      { Effect = "Allow", Action = ["iam:PassRole"], Resource = [aws_iam_role.execution.arn, aws_iam_role.task.arn] },
+      { Effect = "Allow", Action = ["iam:PassRole"], Resource = [aws_iam_role.jobs_execution.arn] },
     ]
   })
 }
 
 resource "aws_scheduler_schedule" "daily_jobs" {
   name                         = "${local.name}-daily-jobs"
-  schedule_expression          = "cron(30 0 * * ? *)" # 06:00 IST
+  schedule_expression          = "cron(30 20 * * ? *)" # 02:00 IST, the same time as the Vercel cron in apps/web/vercel.json
   schedule_expression_timezone = "UTC"
   flexible_time_window { mode = "OFF" }
   target {

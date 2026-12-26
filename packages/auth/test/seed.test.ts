@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { authAccount, authUser, getDb } from "@msme/db";
 import { getAuth } from "../src/auth";
-import { seedSynthetic } from "../scripts/seed";
+import { localDemoPassword, seedSynthetic } from "../scripts/seed";
 
 const EMAIL = "admin@arranger.example.test";
 const DEFAULT = "Synthetic-Pass-2026!";
@@ -32,5 +32,20 @@ describe("synthetic seed", () => {
     const [u] = await db.select().from(authUser).where(eq(authUser.email, EMAIL));
     expect(u!.failedSignInCount).toBe(0);
     expect(u!.lockedUntil).toBeNull();
+  });
+});
+
+describe("demo password fallback", () => {
+  const local = { APP_ENV: "local", DATABASE_URL: "postgres://postgres:postgres@localhost:5432/msme" };
+  it("is used only for an explicitly local or test environment on this machine", () => {
+    expect(localDemoPassword(local)).toBe(DEFAULT);
+    expect(localDemoPassword({ ...local, APP_ENV: "test", DATABASE_URL: "postgres://u:p@127.0.0.1/msme" })).toBe(DEFAULT);
+  });
+  it("is never used when APP_ENV is unset, production is signalled, or the database is hosted", () => {
+    expect(localDemoPassword({ DATABASE_URL: local.DATABASE_URL })).toBeUndefined();
+    expect(localDemoPassword({ ...local, APP_ENV: "production-poc" })).toBeUndefined();
+    expect(localDemoPassword({ ...local, NODE_ENV: "production" })).toBeUndefined();
+    expect(localDemoPassword({ ...local, DATABASE_URL: "postgres://u:p@ep-cool-name.us-east-1.aws.neon.tech/neondb?sslmode=require" })).toBeUndefined();
+    expect(localDemoPassword({ ...local, DATABASE_URL: "not a url" })).toBeUndefined();
   });
 });

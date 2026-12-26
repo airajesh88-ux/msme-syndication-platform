@@ -12,6 +12,13 @@ export function sessionPolicy(principal: Pick<Principal, "memberships">) {
     absolute = Math.min(absolute, p.absoluteHours);
     if (p.required === true || (p.required === "admin_only" && (m.roleKey as RoleKey) === "borrower_admin")) mfaRequired = true;
   }
+  if (principal.memberships.length === 0) {
+    // Fail closed: with no membership there is nothing to relax the rules, so apply the strictest ones.
+    const all = Object.values(MFA_POLICY);
+    idle = Math.min(...all.map((p) => p.idleMinutes));
+    absolute = Math.min(...all.map((p) => p.absoluteHours));
+    mfaRequired = true;
+  }
   return { idleMinutes: idle, absoluteHours: absolute, mfaRequired };
 }
 

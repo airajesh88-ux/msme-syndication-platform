@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { closeDb, getDb, memberships, organizations, withTenant } from "@msme/db";
+import { closeDb, getDb, ipAllowlist, memberships, organizations, SYSTEM_CONTEXT, withTenant } from "@msme/db";
 import { dbError, orgId, userId } from "./helpers";
 
 afterAll(() => closeDb());
@@ -38,6 +38,20 @@ describe("row-level security (M0 acceptance)", () => {
     const lenderUser = await userId("lender.admin@bank.example.test");
     const orgs = await withTenant({ userId: lenderUser, orgId: lender, platform: false }, (tx) => tx.select().from(organizations));
     expect(orgs.map((o) => o.id)).toEqual([lender]);
+  });
+
+  it("only platform contexts can read the admin IP allowlist", async () => {
+    const [row] = await getDb().insert(ipAllowlist).values({ cidr: "198.51.100.0/24", note: "rls test office" }).returning();
+    try {
+      const lender = await orgId("Demo Bank Ltd (synthetic)");
+      const lenderUser = await userId("lender.admin@bank.example.test");
+      const outside = await withTenant({ userId: lenderUser, orgId: lender, platform: false }, (tx) => tx.select().from(ipAllowlist));
+      expect(outside).toHaveLength(0);
+      const staff = await withTenant(SYSTEM_CONTEXT, (tx) => tx.select().from(ipAllowlist));
+      expect(staff.some((r) => r.id === row!.id)).toBe(true);
+    } finally {
+      await getDb().delete(ipAllowlist).where(sql`id = ${row!.id}`);
+    }
   });
 
   it("platform staff see all tenants", async () => {

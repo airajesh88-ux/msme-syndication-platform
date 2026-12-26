@@ -15,7 +15,11 @@ export function proxy(req: NextRequest) {
     const origin = req.headers.get("origin");
     const expected = req.nextUrl.origin;
     const configured = process.env.BETTER_AUTH_URL;
-    if (origin && origin !== expected && origin !== configured) {
+    // Browsers send Origin on these requests; when it is missing, Sec-Fetch-Site still says whether
+    // the request came from another site. A non-browser client sends neither and holds no session cookie.
+    const site = req.headers.get("sec-fetch-site");
+    const crossSite = origin ? origin !== expected && origin !== configured : site !== null && site !== "same-origin" && site !== "none";
+    if (crossSite) {
       return new NextResponse(JSON.stringify({ error: "Cross-site request refused" }), { status: 403, headers: { "content-type": "application/json" } });
     }
   }

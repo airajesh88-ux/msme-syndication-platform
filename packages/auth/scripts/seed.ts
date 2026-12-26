@@ -238,8 +238,7 @@ async function main() {
   // The owner's own admin account comes from an emailed link, not a shared password (onboarding redesign).
   await ensureOwnerInvitation().catch((e) => console.warn(JSON.stringify({ level: "warn", msg: "owner set-up link not sent", error: e instanceof Error ? e.message : String(e) })));
   if (process.env.SEED_REFERENCE_ONLY === "1") return;
-  const env = process.env.APP_ENV ?? "local";
-  const password = process.env.SEED_PASSWORD ?? (env === "local" || env === "test" ? "Synthetic-Pass-2026!" : undefined);
+  const password = process.env.SEED_PASSWORD ?? localDemoPassword(process.env);
   if (!password || password.length < 12 || password.length > 128) {
     // Sign-in accepts 12 to 128 characters, so a seed password outside that range could never be used.
     console.warn(
@@ -257,6 +256,26 @@ async function main() {
   const lenderSeed = await seedLenders();
   const memoSeed = await seedMemoDemo();
   console.log(JSON.stringify({ level: "info", msg: "synthetic data seeded", ...r, ...sample, ...crm, ...lenderSeed, ...memoSeed }));
+}
+
+/**
+ * The published demo password is only ever used for a database on this machine: APP_ENV must say
+ * local or test (it is not assumed), NODE_ENV must not be production, and DATABASE_URL must point
+ * at a loopback host. Anywhere else the synthetic users need an explicit SEED_PASSWORD, so running
+ * the seed against a hosted database by mistake cannot reset every demo account, the platform
+ * admin included, to a password that is public in this repository.
+ */
+export function localDemoPassword(env: Record<string, string | undefined>): string | undefined {
+  if (env.APP_ENV !== "local" && env.APP_ENV !== "test") return undefined;
+  if (env.NODE_ENV === "production") return undefined;
+  let host = "";
+  try {
+    host = new URL(env.DATABASE_URL ?? "").hostname;
+  } catch {
+    return undefined;
+  }
+  if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) return undefined;
+  return "Synthetic-Pass-2026!";
 }
 
 if (process.argv[1]?.endsWith("seed.ts")) {

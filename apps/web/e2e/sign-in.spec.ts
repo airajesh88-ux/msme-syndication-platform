@@ -28,8 +28,12 @@ test("lockout after five wrong passwords", async ({ page }) => {
     // Wait for each refusal, so the next attempt does not cancel the previous request.
     await expect(page.locator('[role="alert"]').filter({ hasText: /invalid|not right|locked/i }).first()).toBeVisible();
   }
+  // The right password is refused too while the account is locked, with the same answer as a wrong one.
   await signInPassword(page, "portfolio@arranger.example.test", PW);
-  await expect(page.getByRole("alert").filter({ hasText: /locked/i })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /not right/i })).toBeVisible();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  const { rows } = await db.query("select locked_until > now() as locked from auth_user where email = 'portfolio@arranger.example.test'");
+  expect(rows[0].locked).toBe(true);
   await db.query("update auth_user set locked_until = null, failed_sign_in_count = 0 where email = 'portfolio@arranger.example.test'");
 });
 

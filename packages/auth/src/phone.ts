@@ -6,6 +6,7 @@ import { getEmail, getFieldCrypto, getSms } from "@msme/core";
 import { authAudit } from "./audit-hooks";
 import { OTP_TEMPLATE_ID, phoneContext } from "./phone-context";
 import { getAuth } from "./auth";
+import { clientIp } from "@msme/config";
 
 /**
  * Sign-in with a one-time code sent by SMS to a verified mobile number (role review BOR-1).
@@ -58,7 +59,7 @@ async function userByPhone(phone: string) {
 }
 
 type Meta = { ip: string | null; userAgent: string | null };
-const metaOf = (h: Headers): Meta => ({ ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null, userAgent: h.get("user-agent") });
+const metaOf = (h: Headers): Meta => ({ ip: clientIp(h), userAgent: h.get("user-agent") });
 
 /** Step 1 of sign-in: send a code if the number belongs to an active account. Always answers the same way. */
 export async function sendPhoneSignInCode(rawPhone: string, headers: Headers): Promise<void> {

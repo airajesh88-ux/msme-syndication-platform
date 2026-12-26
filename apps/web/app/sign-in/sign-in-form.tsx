@@ -5,6 +5,10 @@ import { useState } from "react";
 import { authClient, startStaffSso } from "@/lib/auth-client";
 import { Alert, btnCls, btnSecondaryCls, Field, inputCls } from "@/components/ui";
 
+// One answer for a wrong password and for a locked or inactive account, so the page never tells
+// anyone which accounts exist or what state they are in.
+const REFUSED = "Email or password is not right. After 5 wrong tries an account is locked for 15 minutes, so wait or reset your password if you have tried several times.";
+
 export function SignInForm({ ssoProviderId }: { ssoProviderId: string | null }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +21,7 @@ export function SignInForm({ ssoProviderId }: { ssoProviderId: string | null }) 
     const fd = new FormData(e.currentTarget);
     const { data, error } = await authClient.signIn.email({ email: String(fd.get("email")), password: String(fd.get("password")) });
     setPending(false);
-    if (error) return setError(error.message ?? "Email or password is not right");
+    if (error) return setError(error.status === 401 ? REFUSED : (error.message ?? REFUSED));
     if ((data as { twoFactorRedirect?: boolean })?.twoFactorRedirect) return router.push("/sign-in/two-factor");
     router.push("/");
     router.refresh();

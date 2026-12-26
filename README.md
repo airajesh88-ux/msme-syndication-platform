@@ -13,5 +13,5 @@ pnpm dev
 Synthetic users are listed in `packages/auth/scripts/seed.ts` (for example `admin@arranger.example.test`). Every staff, lender and agency user sets up an authenticator app or passkey at first sign-in.
 
 ## Deploy
-- Vercel: project root `apps/web` (settings in `apps/web/vercel.json`, functions in Mumbai `bom1`). Needs a Postgres `DATABASE_URL` and the variables in `.env.example`.
+- Vercel: project root `apps/web` (settings in `apps/web/vercel.json`, functions in Washington, D.C. `iad1`, next to the Neon database; both move to an India region before any real data, see `docs/OPEN_QUESTIONS.md`). Needs a Postgres `DATABASE_URL` and the variables in `.env.example`.
 - Containers: `docker build -f infra/Dockerfile .` produces the same app for AWS, Azure or Google Cloud (SPEC section 12).

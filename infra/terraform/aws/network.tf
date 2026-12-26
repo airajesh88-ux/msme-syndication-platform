@@ -97,9 +97,35 @@ resource "aws_vpc_endpoint" "s3" {
   route_table_ids   = concat(aws_route_table.app[*].id, [aws_route_table.data.id])
 }
 
+resource "aws_vpc_endpoint" "secretsmanager" {
+  vpc_id              = aws_vpc.main.id
+  service_name        = "com.amazonaws.${var.region}.secretsmanager"
+  vpc_endpoint_type   = "Interface"
+  subnet_ids          = aws_subnet.app[*].id
+  security_group_ids  = [aws_security_group.endpoints.id]
+  private_dns_enabled = true
+}
+
+resource "aws_security_group" "endpoints" {
+  name   = "${local.name}-endpoints"
+  vpc_id = aws_vpc.main.id
+  ingress {
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app.id]
+  }
+}
+
+# The default security group allows nothing, so a resource created without one is isolated.
+resource "aws_default_security_group" "default" {
+  vpc_id = aws_vpc.main.id
+}
+
+# Accepted traffic too, not only rejected, so an investigation can see what did connect.
 resource "aws_flow_log" "vpc" {
   vpc_id               = aws_vpc.main.id
-  traffic_type         = "REJECT"
+  traffic_type         = "ALL"
   log_destination_type = "cloud-watch-logs"
   log_destination      = aws_cloudwatch_log_group.flow.arn
   iam_role_arn         = aws_iam_role.flow_logs.arn

@@ -355,7 +355,7 @@ export async function rejectPayout(ctx: RequestContext, input: { payoutId: strin
 
 /** Writes every approved payout into one bank batch file (CSV), kept write-once with its fingerprint. */
 export async function exportPayoutBatch(ctx: RequestContext) {
-  return act(ctx, "payout.approve", {}, async (tx) => {
+  return act(ctx, "payout.approve", { noSubject: true }, async (tx) => {
     const rows = await tx.select({ p: payouts, a: bankAccounts, payee: payees }).from(payouts).innerJoin(bankAccounts, eq(bankAccounts.id, payouts.bankAccountId)).innerJoin(payees, eq(payees.id, payouts.payeeId)).where(eq(payouts.status, "approved"));
     if (!rows.length) throw new DomainError("NONE", "No approved payouts to export");
     const c = getFieldCrypto();
@@ -379,7 +379,7 @@ export async function exportPayoutBatch(ctx: RequestContext) {
 }
 
 export async function readPayoutBatch(ctx: RequestContext, batchId: string) {
-  return act(ctx, "payout.approve", {}, async (tx) => {
+  return act(ctx, "payout.approve", { noSubject: true }, async (tx) => {
     const [b] = await tx.select().from(payoutBatches).where(eq(payoutBatches.id, batchId));
     if (!b) throw new DomainError("NOT_FOUND", "Batch not found");
     await writeAudit(tx, actorOf(ctx), { action: "payout.batch_downloaded", entityType: "payout_batch", entityId: b.id });
