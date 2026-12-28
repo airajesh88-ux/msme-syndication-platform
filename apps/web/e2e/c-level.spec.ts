@@ -101,3 +101,15 @@ test("a C-level executive proposes another C-level account for a second person t
   const cr = await db.query("select status from change_requests where type = 'invitation.privileged' and payload->>'email' = 'cfo@arranger.example.test'");
   expect(cr.rows[0].status).toBe("pending");
 });
+
+test("risk and compliance approves the C-level request, and the invitation goes out", async ({ page }) => {
+  await freshStaffSignIn(page, "risk@arranger.example.test");
+  await page.goto("/admin/approvals");
+  const row = page.getByTestId("change-request").filter({ hasText: "cfo@arranger.example.test" });
+  await row.getByPlaceholder("Checker comment").fill("Board minutes seen");
+  await row.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByTestId("change-request").filter({ hasText: "cfo@arranger.example.test" })).toHaveCount(0);
+  expect(await latestMail("cfo@arranger.example.test")).toContain("/invite/");
+  const inv = await db.query("select role_key from invitations where email = 'cfo@arranger.example.test'");
+  expect(inv.rows[0].role_key).toBe("c_level_executive");
+});
