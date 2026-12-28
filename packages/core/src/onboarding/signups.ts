@@ -1,9 +1,11 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { hasPermissionInActiveOrg, ROLES } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
 import {
   authPasskey,
   authUser,
+  changeRequests,
   leads,
   memberships,
   organizations,
@@ -16,7 +18,7 @@ import {
 import { getEmail } from "../adapters";
 import { createChangeRequestTx, registerChangeType } from "../change-requests";
 import { termsStatus } from "../compliance/service";
-import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, read, tenantOf, type RequestContext } from "../context";
 import { notifyRole } from "../controls/exceptions";
 import { nextLeadCode, TURNOVER_BANDS } from "../crm/leads";
 import { createPartnerRecordTx } from "../crm/partners";
@@ -230,7 +232,16 @@ export async function getSignup(ctx: RequestContext, id: string) {
           sql`select id, name, type from organizations where lower(regexp_replace(name, '[^a-zA-Z0-9]', '', 'g')) = lower(regexp_replace(${app.orgName}, '[^a-zA-Z0-9]', '', 'g')) limit 5`,
         )
       : { rows: [] };
-    return { application: app, account: { secondFactor: Boolean(u?.twoFactorEnabled) || pk.length > 0, emailVerified: Boolean(u?.emailVerified), createdAt: u?.createdAt ?? null }, similar: similar.rows };
+    // Where the approved organisation's own page is.
+    let orgHref: string | null = null;
+    if (app.orgId) {
+      if (app.profileType === "borrower") orgHref = `/staff/borrowers/${app.orgId}`;
+      else {
+        const r = await tx.execute<{ id: string }>(app.profileType === "lender" ? sql`select id from lenders where org_id = ${app.orgId}` : sql`select id from referral_partners where org_id = ${app.orgId}`);
+        if (r.rows[0]) orgHref = `/staff/${app.profileType === "lender" ? "lenders" : "partners"}/${r.rows[0].id}`;
+      }
+    }
+    return { application: app, account: { secondFactor: Boolean(u?.twoFactorEnabled) || pk.length > 0, emailVerified: Boolean(u?.emailVerified), createdAt: u?.createdAt ?? null }, similar: similar.rows, orgHref };
   });
 }
 
@@ -313,12 +324,82 @@ async function emailDecision(app: { email: string; contactName: string; orgName:
   );
 }
 
+/** True when this person may approve a borrower or lender sign-up alone (a C-level executive). */
+export function canApproveSignupAlone(ctx: RequestContext) {
+  return hasPermissionInActiveOrg(ctx.principal, "signup.approve_sole");
+}
+
+/**
+ * A C-level executive approves a borrower or lender sign-up alone. This replaces the second
+ * check (maker and checker, SPEC 5.6) for this one decision. The compensating controls: the
+ * permission needs a fresh second factor, it is held only by the C-level role (whose own
+ * appointment needs two people), the approver cannot approve their own sign-up, the decision is
+ * written to the audit log as a sole approval with the reason, and risk and compliance are told
+ * at once so they can review it after the event.
+ */
+async function approveSignupAlone(ctx: RequestContext, input: z.infer<typeof decideSchema>) {
+  const result = await act(ctx, "signup.approve_sole", {}, async (tx) => {
+    const [app] = await tx.select().from(signupApplications).where(eq(signupApplications.id, input.id)).for("update");
+    if (!app) throw new DomainError("NOT_FOUND", "Sign-up not found");
+    if (app.userId === ctx.principal.userId) throw new DomainError("SOD", "You cannot review your own sign-up");
+    if (app.status !== "submitted" && app.status !== "approval_pending") {
+      throw new DomainError("NOT_PENDING", `This sign-up is ${SIGNUP_STATUS_LABELS[app.status]?.toLowerCase() ?? app.status}`);
+    }
+    if (app.status === "approval_pending" && app.changeRequestId) {
+      // Already sent for a second check by a reviewer: close that request, since this decision settles it.
+      await tx
+        .update(changeRequests)
+        .set({ status: "cancelled", checkerComment: "Settled by a C-level sole approval", decidedAt: new Date(), updatedAt: new Date(), updatedBy: ctx.principal.userId, version: sql`${changeRequests.version} + 1` })
+        .where(and(eq(changeRequests.id, app.changeRequestId), eq(changeRequests.status, "pending")));
+      await writeAudit(tx, actorOf(ctx), { action: "change_request.cancelled", entityType: "change_request", entityId: app.changeRequestId, after: { reason: "settled by a C-level sole approval", applicationId: app.id } });
+    }
+    const roles = ctx.principal.memberships.filter((m) => m.orgId === ctx.principal.activeOrgId).map((m) => m.roleKey);
+    await tx
+      .update(signupApplications)
+      .set({ status: "submitted", changeRequestId: null, reviewerId: ctx.principal.userId, decisionReason: input.reason, updatedAt: new Date(), updatedBy: ctx.principal.userId })
+      .where(eq(signupApplications.id, app.id));
+    const done = await provisionTx(tx, ctx, { ...app, status: "submitted" });
+    await writeAudit(tx, actorOf(ctx), {
+      action: "signup.sole_approved",
+      entityType: "signup_application",
+      entityId: app.id,
+      before: { status: app.status, changeRequestId: app.changeRequestId },
+      after: {
+        status: "approved",
+        orgId: done.orgId,
+        profileType: app.profileType,
+        reason: input.reason,
+        approverRoles: roles,
+        control: "C-level sole approval in place of maker and checker (SPEC 5.6)",
+      },
+    });
+    const who = roles.map((r) => ROLES[r]?.name ?? r).join(", ");
+    await notifyRole(
+      tx,
+      "risk_compliance",
+      `Sole approval: ${app.orgName} (${SIGNUP_PROFILES[app.profileType].label.toLowerCase()})`,
+      `A C-level executive (${who}) approved the ${SIGNUP_PROFILES[app.profileType].label.toLowerCase()} sign-up for ${app.orgName} alone, without a second check. Reason given: ${input.reason}\n\nThe decision is in the audit log as signup.sole_approved. Review it under Staff > Sign-ups.`,
+    );
+    return done;
+  });
+  await emailDecision(result, true).catch(() => undefined);
+  return { status: "approved" as const, application: result, sole: true as const };
+}
+
 /**
  * A reviewer approves. A referral partner is set up at once. A borrower or lender account becomes
- * that organisation's admin, a privileged role, so a second person must check it (SPEC 5.6).
+ * that organisation's admin, a privileged role, so a second person must check it (SPEC 5.6),
+ * unless the reviewer is a C-level executive, who may approve it alone (approveSignupAlone).
  */
 export async function approveSignup(ctx: RequestContext, raw: z.input<typeof decideSchema>) {
   const input = decideSchema.parse(raw);
+  if (canApproveSignupAlone(ctx)) {
+    const status = await withTenant(tenantOf(ctx), async (tx) => {
+      const [a] = await tx.select({ profileType: signupApplications.profileType }).from(signupApplications).where(eq(signupApplications.id, input.id));
+      return a?.profileType ?? null;
+    });
+    if (status === "borrower" || status === "lender") return approveSignupAlone(ctx, input);
+  }
   const result = await act(ctx, "signup.review", {}, async (tx) => {
     const app = await loadSubmitted(tx, input.id);
     if (app.userId === ctx.principal.userId) throw new DomainError("SOD", "You cannot review your own sign-up");

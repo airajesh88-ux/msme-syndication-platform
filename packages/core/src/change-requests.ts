@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { CHECKER_PERMISSION, hasPermissionInActiveOrg, type Permission } from "@msme/authz";
+import { ALT_CHECKER_PERMISSION, CHECKER_PERMISSION, hasPermissionInActiveOrg, type Permission } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
 import { changeRequests, type Tx } from "@msme/db";
 import { withTenant } from "@msme/db";
@@ -54,10 +54,21 @@ async function loadPending(tx: Tx, id: string) {
   return cr;
 }
 
+/**
+ * The permission the checker is evaluated against. A few types also accept a second permission
+ * (ALT_CHECKER_PERMISSION), used only when the person does not hold the usual one.
+ */
+export function checkerPermissionFor(ctx: RequestContext, type: string): Permission {
+  const usual = CHECKER_PERMISSION[type]!;
+  const alt = ALT_CHECKER_PERMISSION[type];
+  if (alt && !hasPermissionInActiveOrg(ctx.principal, usual) && hasPermissionInActiveOrg(ctx.principal, alt)) return alt;
+  return usual;
+}
+
 export async function approveChangeRequest(ctx: RequestContext, id: string, comment: string) {
   // Resolve the type first so the right checker permission is evaluated.
   const type = await withTenant(tenantOf(ctx), async (tx) => (await loadPending(tx, id)).type);
-  const checkerPerm = CHECKER_PERMISSION[type]!;
+  const checkerPerm = checkerPermissionFor(ctx, type);
   return act(
     ctx,
     checkerPerm,
@@ -88,7 +99,7 @@ export async function approveChangeRequest(ctx: RequestContext, id: string, comm
         .where(and(eq(changeRequests.id, id), eq(changeRequests.version, cr.version)))
         .returning();
       if (!done) throw new DomainError("CONFLICT", "The change request changed while you were approving it");
-      await writeAudit(tx, actorOf(ctx), { action: "change_request.approved", entityType: "change_request", entityId: id, before: cr, after: done });
+      await writeAudit(tx, actorOf(ctx), { action: "change_request.approved", entityType: "change_request", entityId: id, before: cr, after: { ...done, checkerPermission: checkerPerm } });
       return done;
     },
   );
@@ -99,7 +110,7 @@ export async function rejectChangeRequest(ctx: RequestContext, id: string, comme
   const type = await withTenant(tenantOf(ctx), async (tx) => (await loadPending(tx, id)).type);
   return act(
     ctx,
-    CHECKER_PERMISSION[type]!,
+    checkerPermissionFor(ctx, type),
     async (tx) => {
       const cr = await loadPending(tx, id);
       return { makerId: cr.makerId, targetUserId: (cr.payload as { targetUserId?: string | null }).targetUserId ?? null, orgId: cr.orgId };

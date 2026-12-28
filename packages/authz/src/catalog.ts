@@ -94,6 +94,10 @@ export const PERMISSIONS = {
   "team.view": { description: "View the team's workload: open tasks per person and role", stepUp: false },
   // Self sign-up (onboarding redesign)
   "signup.review": { description: "Review self sign-ups: approve a new borrower, lender or partner profile, or turn it down with a reason", stepUp: false },
+  // C-level approvals
+  "signup.approve_sole": { description: "Approve a borrower or lender sign-up alone, with no second check (C-level; every use is logged and sent to risk and compliance)", stepUp: true },
+  "executive.appoint": { description: "Propose a new C-level executive account (a second person checks it)", stepUp: true },
+  "partner.view": { description: "View referral partners, their agreements, contacts and referrals", stepUp: false },
 } as const satisfies Record<string, { description: string; stepUp: boolean }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -112,7 +116,7 @@ interface RoleDef {
 export const READ_ONLY_PERMISSIONS: Permission[] = [
   "admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify",
   "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "deal_room.view", "control.view", "consent.view", "lender.view", "lender.profile.view", "mis.view",
-  "team.view",
+  "team.view", "partner.view",
 ];
 
 /** Roles and their seeded permissions (SPEC 5.3). Changes after seeding go through maker and checker. */
@@ -121,12 +125,12 @@ export const ROLES = {
   platform_admin: {
     orgType: "platform", name: "Platform admin", description: "Users, organisations, technical settings", privileged: true,
     permissions: ["admin.access", "org.create", "org.update", "user.view", "user.invite", "user.deactivate", "user.force_signout", "user.mfa.reset",
-      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "control.view", "partner.manage", "lender.manage", "lender.view", "audit.read",
+      "user.role.assign", "user.role.approve", "role.matrix.view", "role.matrix.change", "config.view", "feature_flag.change", "control.view", "partner.manage", "partner.view", "lender.manage", "lender.view", "audit.read",
       "audit.verify", "security.view", "security.ip_allowlist.change", "system.health.view", "job.retry", "signup.review"],
   },
   relationship_manager: {
     orgType: "platform", name: "Relationship manager", description: "Leads, borrower contacts, deal creation, tasks", privileged: false,
-    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage", "document.review", "consent.view", "lender.view", "signup.review"],
+    permissions: ["lead.manage", "deal.create", "deal.view", "borrower.view", "task.view", "user.invite", "task.assign", "partner.manage", "partner.view", "document.review", "consent.view", "lender.view", "signup.review"],
   },
   credit_analyst: {
     orgType: "platform", name: "Credit analyst", description: "Data pulls, spreading, pillar assessments, memo drafts", privileged: false,
@@ -159,11 +163,11 @@ export const ROLES = {
   risk_compliance: {
     orgType: "platform", name: "Risk and compliance", description: "Controls, exceptions, KYC/AML review, grievances; independent checker", privileged: true,
     permissions: ["admin.access", "user.view", "user.role.approve", "role.matrix.view", "role.matrix.approve", "config.view", "config.approve",
-      "control.manage", "control.view", "consent.view", "lender.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "grievance.manage", "screening.run", "screening.review", "mis.view", "legal_hold.manage", "signup.review"],
+      "control.manage", "control.view", "consent.view", "lender.view", "partner.view", "lender.profile.approve", "fraud.clear", "exception.clear", "audit.read", "audit.verify", "audit.export", "security.view", "system.health.view", "deal.view", "borrower.view", "task.view", "grievance.manage", "screening.run", "screening.review", "mis.view", "legal_hold.manage", "signup.review"],
   },
   auditor: {
     orgType: "platform", name: "Auditor", description: "Read-only access to everything including the audit log", privileged: true, readOnly: true,
-    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view", "consent.view", "lender.view", "mis.view"],
+    permissions: ["admin.access", "user.view", "role.matrix.view", "config.view", "audit.read", "audit.verify", "security.view", "system.health.view", "deal.view", "borrower.view", "control.view", "consent.view", "lender.view", "partner.view", "mis.view"],
   },
   support: {
     orgType: "platform", name: "Support", description: "Borrower and lender help; read-only view-as with a reason", privileged: false, readOnly: false,
@@ -171,7 +175,11 @@ export const ROLES = {
   },
   executive: {
     orgType: "platform", name: "Executive", description: "CEO and COO: dashboards, risk indicators, exceptions and deals, read only; no audit log, no changes", privileged: false, readOnly: true,
-    permissions: ["deal.view", "control.view", "mis.view", "lender.view", "team.view", "task.view"],
+    permissions: ["deal.view", "control.view", "mis.view", "lender.view", "partner.view", "team.view", "task.view"],
+  },
+  c_level_executive: {
+    orgType: "platform", name: "C-level executive", description: "CEO, COO or CFO: approves borrower and lender sign-ups alone, sees every lender, borrower and partner, and proposes other C-level accounts", privileged: true,
+    permissions: ["signup.review", "signup.approve_sole", "executive.appoint", "deal.view", "borrower.view", "lender.view", "partner.view", "consent.view", "control.view", "mis.view", "team.view", "task.view"],
   },
   operations_head: {
     orgType: "platform", name: "Head of operations", description: "Team workload, task reassignment and hand-overs, deal owner changes", privileged: false,
@@ -179,11 +187,11 @@ export const ROLES = {
   },
   sales_head: {
     orgType: "platform", name: "Head of sales", description: "Every relationship manager's leads and pipeline, referral partners, deal owner changes", privileged: false,
-    permissions: ["lead.manage", "deal.view", "borrower.view", "task.view", "task.reassign", "deal.reassign", "team.view", "partner.manage", "mis.view", "lender.view", "signup.review"],
+    permissions: ["lead.manage", "deal.view", "borrower.view", "task.view", "task.reassign", "deal.reassign", "team.view", "partner.manage", "partner.view", "mis.view", "lender.view", "signup.review"],
   },
   legal_counsel: {
     orgType: "platform", name: "Legal counsel", description: "Signed documents and agreements for legal review; places and releases legal holds, and changes nothing else", privileged: false,
-    permissions: ["deal.view", "borrower.view", "lender.view", "consent.view", "task.view", "control.view", "legal_hold.manage"],
+    permissions: ["deal.view", "borrower.view", "lender.view", "partner.view", "consent.view", "task.view", "control.view", "legal_hold.manage"],
   },
   inspector: {
     orgType: "platform", name: "Inspector", description: "A regulator's or outside auditor's read-only access for a fixed period; every read of borrower data is logged", privileged: true, readOnly: true,
@@ -223,6 +231,17 @@ export const CHECKER_PERMISSION: Record<string, Permission> = {
   "config.change": "config.approve",
   "lender_profile.change": "lender.profile.approve",
 };
+
+/**
+ * A second permission that may also check a change type. A C-level executive may complete a
+ * borrower or lender sign-up that a reviewer has already sent for its second check.
+ */
+export const ALT_CHECKER_PERMISSION: Partial<Record<string, Permission>> = {
+  "signup.approve": "signup.approve_sole",
+};
+
+/** The C-level role. Who may propose one is limited (see core/admin/executives.ts). */
+export const C_LEVEL_ROLE = "c_level_executive" as const;
 
 /** Second factor rules by organisation type (SPEC 5.2). */
 export const MFA_POLICY: Record<OrgType, { required: boolean | "admin_only"; idleMinutes: number; absoluteHours: number }> = {

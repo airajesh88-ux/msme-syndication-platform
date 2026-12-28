@@ -8,8 +8,10 @@ export function workspaceLinks(p: Principal) {
     if (has("signup.review")) out.push({ key: "signups", href: "/staff/signups", label: "Sign-ups" });
     if (has("lead.manage")) out.push({ key: "leads", href: "/staff/leads", label: "Leads" });
     if (has("deal.view")) out.push({ key: "deals", href: "/staff/deals", label: "Deals" });
-    if (has("partner.manage")) out.push({ key: "partners", href: "/staff/partners", label: "Partners" });
+    if (has("borrower.view")) out.push({ key: "borrowers", href: "/staff/borrowers", label: "Borrowers" });
+    if (has("partner.manage") || has("partner.view")) out.push({ key: "partners", href: "/staff/partners", label: "Partners" });
     if (has("lender.view")) out.push({ key: "lenders", href: "/staff/lenders", label: "Lenders" });
+    if (has("executive.appoint") || has("user.role.approve")) out.push({ key: "executives", href: "/staff/executives", label: "C-level accounts" });
     if (has("invoice.manage")) out.push({ key: "finance", href: "/staff/finance", label: "Finance" });
     if (has("grievance.manage") || has("screening.review")) out.push({ key: "compliance", href: "/staff/compliance", label: "Compliance" });
     if (has("mis.view")) out.push({ key: "mis", href: "/staff/mis", label: "MIS" });

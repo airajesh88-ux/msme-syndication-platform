@@ -1,3 +1,4 @@
+import { hasPermissionInActiveOrg } from "@msme/authz";
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -66,7 +67,9 @@ export async function createPartnerRecordTx(tx: Tx, ctx: RequestContext, org: { 
 }
 
 export async function listPartners(ctx: RequestContext) {
-  return read(ctx, "partner.manage", async (tx) => {
+  // Viewers (for example a C-level executive) see the list; only partner.manage holders change it.
+  const perm = hasPermissionInActiveOrg(ctx.principal, "partner.manage") ? "partner.manage" : "partner.view";
+  return read(ctx, perm, async (tx) => {
     const rows = await tx
       .select({
         partner: referralPartners,

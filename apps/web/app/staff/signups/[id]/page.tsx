@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { hasPermissionInActiveOrg } from "@msme/authz";
-import { getSignup, LENDER_TYPES, PARTNER_KINDS, SIGNUP_PROFILES, SIGNUP_STATUS_LABELS } from "@msme/core";
+import { canApproveSignupAlone, getSignup, LENDER_TYPES, PARTNER_KINDS, SIGNUP_PROFILES, SIGNUP_STATUS_LABELS } from "@msme/core";
 import { ActionForm } from "@/components/action-form";
 import { AppShell } from "@/components/app-shell";
 import { Alert, Badge, btnDangerCls, Card, Field, fmtDate, inputCls } from "@/components/ui";
@@ -15,8 +15,9 @@ export default async function SignupPage({ params }: { params: Promise<{ id: str
   const s = await requireSession();
   if (s.principal.activeOrgType !== "platform" || !hasPermissionInActiveOrg(s.principal, "signup.review")) notFound();
   const { id } = await params;
-  const { application: a, account, similar } = await getSignup(s.ctx, id).catch(() => notFound());
+  const { application: a, account, similar, orgHref } = await getSignup(s.ctx, id).catch(() => notFound());
   const d = a.details as Record<string, unknown>;
+  const alone = a.profileType !== "partner" && canApproveSignupAlone(s.ctx);
   const facts: [string, string][] = [
     ["Signed up as", SIGNUP_PROFILES[a.profileType].label],
     ["Contact", `${a.contactName} (${a.email})`],
@@ -50,8 +51,13 @@ export default async function SignupPage({ params }: { params: Promise<{ id: str
         {a.status === "submitted" ? (
           <div className="grid gap-4 md:grid-cols-2">
             <Card title="Approve">
-              <p className="mb-2 text-sm text-slate-600">{what}{a.profileType !== "partner" && " A second person must check it before it takes effect."}</p>
-              <ActionForm action={approveSignupAction} submit={a.profileType === "partner" ? "Approve" : "Approve and send for a second check"}>
+              <p className="mb-2 text-sm text-slate-600">
+                {what}
+                {alone
+                  ? " As a C-level executive you can approve this alone; it takes effect at once, is recorded in the audit log as a sole approval, and risk and compliance are told."
+                  : a.profileType !== "partner" && " A second person must check it before it takes effect."}
+              </p>
+              <ActionForm action={approveSignupAction} submit={a.profileType === "partner" ? "Approve" : alone ? "Approve now (C-level)" : "Approve and send for a second check"}>
                 <input type="hidden" name="id" value={a.id} />
                 <Field label="Why you are approving"><textarea name="reason" required minLength={5} rows={2} className={inputCls} placeholder="For example: spoke to the director on the phone; company matches MCA records" /></Field>
               </ActionForm>
@@ -65,9 +71,24 @@ export default async function SignupPage({ params }: { params: Promise<{ id: str
             </Card>
           </div>
         ) : a.status === "approval_pending" ? (
-          <Alert tone="info">Approved by a reviewer ({a.decisionReason}). Waiting for a second check under Admin, Approvals.</Alert>
+          <>
+            <Alert tone="info">Approved by a reviewer ({a.decisionReason}). Waiting for a second check under Admin, Approvals{alone ? ", or your approval below" : ""}.</Alert>
+            {alone && (
+              <Card title="Approve now (C-level)">
+                <p className="mb-2 text-sm text-slate-600">{what} Your approval settles it at once; the waiting second check is closed. It is recorded in the audit log and risk and compliance are told.</p>
+                <ActionForm action={approveSignupAction} submit="Approve now (C-level)">
+                  <input type="hidden" name="id" value={a.id} />
+                  <Field label="Why you are approving"><textarea name="reason" required minLength={5} rows={2} className={inputCls} /></Field>
+                </ActionForm>
+              </Card>
+            )}
+          </>
         ) : a.decisionReason ? (
-          <Card title="Decision"><p className="text-sm">{a.decisionReason}</p><p className="text-xs text-slate-500">{fmtDate(a.decidedAt)}</p></Card>
+          <Card title="Decision">
+            <p className="text-sm">{a.decisionReason}</p>
+            <p className="text-xs text-slate-500">{fmtDate(a.decidedAt)}</p>
+            {orgHref && <p className="mt-2 text-sm"><Link href={orgHref} className="text-blue-800 underline">Open {a.orgName}</Link></p>}
+          </Card>
         ) : null}
       </div>
     </AppShell>

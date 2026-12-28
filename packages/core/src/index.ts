@@ -44,3 +44,5 @@ export * from "./security/rotate";
 export * from "./esign/service";
 export * from "./time";
 export * from "./csv";
+export * from "./admin/executives";
+export * from "./counterparties/service";

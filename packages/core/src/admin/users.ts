@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
-import { ROLES, type RoleKey } from "@msme/authz";
+import { C_LEVEL_ROLE, ROLES, type RoleKey } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
 import {
   authPasskey,
@@ -41,6 +41,7 @@ function assertRoleFitsOrg(roleKey: string, orgType: OrgType): RoleKey {
   if (!role) throw new DomainError("BAD_ROLE", "Unknown role");
   if (role.orgType !== orgType) throw new DomainError("BAD_ROLE", `${role.name} is not a role for a ${orgType} organisation`);
   if (roleKey === "super_admin") throw new DomainError("BAD_ROLE", "The break-glass role cannot be assigned through the console");
+  if (roleKey === C_LEVEL_ROLE) throw new DomainError("BAD_ROLE", "Propose C-level accounts under Staff > C-level accounts, where only a C-level executive (or, for the first one, a platform admin) can do it");
   return roleKey as RoleKey;
 }
 
@@ -385,7 +386,7 @@ export async function listInviteTargets(ctx: RequestContext) {
   });
   const types = new Set(orgs.map((o) => o.type));
   const roles = (Object.entries(ROLES) as [RoleKey, (typeof ROLES)[RoleKey]][])
-    .filter(([k, r]) => k !== "super_admin" && types.has(r.orgType))
+    .filter(([k, r]) => k !== "super_admin" && k !== C_LEVEL_ROLE && types.has(r.orgType))
     .map(([key, r]) => ({ key, name: r.name, orgType: r.orgType, privileged: r.privileged }));
   return { orgs, roles };
 }

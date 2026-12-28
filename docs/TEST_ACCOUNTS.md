@@ -1,6 +1,6 @@
 # Test accounts (synthetic data only)
 
-All 21 accounts use the password set in `SEED_PASSWORD` (12 to 128 characters; re-applied on every
+All the accounts below use the password set in `SEED_PASSWORD` (12 to 128 characters; re-applied on every
 production deploy, which also clears lockouts). Staff and lender accounts set up an authenticator
 app at first sign-in; borrower admins too. Borrower finance, partner and agency users can sign in
 without one. Borrower users can also ask for an emailed one-time code.
@@ -15,6 +15,7 @@ without one. Borrower users can also ask for an emailed one-time code.
 | auditor@arranger.example.test | Auditor (read only) | Staff workspace | All except Invitations, read only |
 | head@arranger.example.test | Credit head | Staff workspace | Configuration, Approvals (own proposals), controls hub; can override a stage rule with a reason |
 | rm@arranger.example.test | Relationship manager | Staff workspace | Invitations (borrower companies only) |
+| ceo@arranger.example.test | C-level executive | Staff workspace | Sign-ups (approves borrowers and lenders alone), Borrowers, Lenders, Partners, C-level accounts |
 | support@arranger.example.test | Support | Staff workspace | Users, Organisations (view only) |
 | analyst@ / officer@ / committee@ / structuring@ / portfolio@ / finance@ / finance2@arranger.example.test | Credit, structuring, portfolio and finance staff | Staff workspace | Deals and Tasks; the credit officer also sees the controls hub and clears exceptions; the two finance users have Finance (one makes, the other checks) |
 | lender.admin@bank.example.test | Lender admin, Demo Bank | Lender portal | Team invitations for own bank |
@@ -27,6 +28,10 @@ without one. Borrower users can also ask for an emailed one-time code.
 | valuer@valuers.example.test | Valuation agency | Agency portal | None |
 
 ## Scenarios worth trying
+0. C-level sole approval: as ceo, open Sign-ups, pick a borrower or lender sign-up and press
+   "Approve now (C-level)". It takes effect at once, is logged as signup.sole_approved, and a notice
+   goes to risk and compliance (Admin > Outbox). As ceo, Staff > C-level accounts proposes another
+   C-level account; admin or risk approves it under Approvals.
 1. Maker and checker: as admin, assign a privileged role on a user's page; it waits in Approvals.
    Sign in as admin2 and approve it. The same admin cannot approve their own request.
 2. Credit policy: as head, propose a change to delegated limits under Configuration; approve it as risk.
