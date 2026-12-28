@@ -59,11 +59,11 @@ test("a C-level executive approves it alone and opens the new borrower's page", 
   await expect(page.getByText(/As a C-level executive you can approve this alone/)).toBeVisible();
   await page.getByLabel("Why you are approving").first().fill("Met the promoter at the plant; details match");
   await page.getByRole("button", { name: "Approve now (C-level)" }).click();
-  await expect(page.getByText(/you approved this alone/)).toBeVisible();
+  // The page re-renders with the decision in place of the forms.
+  await expect(page.getByText(/Approved alone by a C-level executive/)).toBeVisible();
   const audit = await db.query("select count(*)::int n from audit_events where action = 'signup.sole_approved'");
   expect(audit.rows[0].n).toBeGreaterThan(0);
 
-  await page.reload();
   await page.getByRole("link", { name: `Open ${ORG}` }).click();
   await expect(page).toHaveURL(/\/staff\/borrowers\//);
   await expect(page.getByRole("heading", { name: ORG })).toBeVisible();

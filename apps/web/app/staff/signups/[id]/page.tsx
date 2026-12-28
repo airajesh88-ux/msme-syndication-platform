@@ -39,7 +39,7 @@ export default async function SignupPage({ params }: { params: Promise<{ id: str
         <p className="text-sm"><Link href="/staff/signups" className="text-blue-800 underline">Sign-ups</Link></p>
         <h1>{a.orgName ?? "(no name yet)"}</h1>
         <p className="text-sm"><Badge>{SIGNUP_STATUS_LABELS[a.status] ?? a.status}</Badge> · sent {fmtDate(a.submittedAt)} · account made {fmtDate(account.createdAt)}</p>
-        {similar.length > 0 && (
+        {similar.length > 0 && (a.status === "submitted" || a.status === "approval_pending") && (
           <Alert tone="warn">An organisation with a very similar name is already on the platform: {similar.map((x) => `${x.name} (${x.type})`).join(", ")}. If it is the same one, turn this down and invite the person into it instead.</Alert>
         )}
         <Card title="What they told us">
@@ -85,6 +85,9 @@ export default async function SignupPage({ params }: { params: Promise<{ id: str
           </>
         ) : a.decisionReason ? (
           <Card title="Decision">
+            {a.status === "approved" && a.profileType !== "partner" && !a.changeRequestId && (
+              <p className="mb-1 text-sm font-medium">Approved alone by a C-level executive, without a second check. Recorded in the audit log; risk and compliance were told.</p>
+            )}
             <p className="text-sm">{a.decisionReason}</p>
             <p className="text-xs text-slate-500">{fmtDate(a.decidedAt)}</p>
             {orgHref && <p className="mt-2 text-sm"><Link href={orgHref} className="text-blue-800 underline">Open {a.orgName}</Link></p>}
