@@ -68,7 +68,7 @@ describe("C-level sole approval of sign-ups", () => {
     expect(sole?.after?.control).toMatch(/in place of maker and checker/);
     expect(sole?.after?.reason).toBe("Met the promoter; board approved");
     expect(audit.map((a) => a.action)).toContain("signup.approved");
-    expect((await mails("risk@arranger.example.test")).some((x) => x.subject.startsWith("Sole approval: Sole Approval Forgings"))).toBe(true);
+    expect((await mails("risk@arranger.example.test")).some((x) => (x.subject ?? "").startsWith("Sole approval: Sole Approval Forgings"))).toBe(true);
     expect((await mails("ceo.borrower@forge.example.test"))[0]!.subject).toBe("Your profile is approved");
   });
 
