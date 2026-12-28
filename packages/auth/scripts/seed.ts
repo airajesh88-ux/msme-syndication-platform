@@ -145,10 +145,19 @@ export async function seedSynthetic(password: string) {
         .where(and(eq(authAccount.userId, user.id), eq(authAccount.providerId, "credential")));
       await db.update(authUser).set({ failedSignInCount: 0, lockedUntil: null }).where(eq(authUser.id, user.id));
     }
-    await db
-      .insert(memberships)
-      .values({ orgId: orgIds[u.org]!, userId: user.id, roleKey: u.role, approvalLimitPaise: u.limitPaise ?? null })
-      .onConflictDoNothing();
+    // Only the first time: a demo role that staff removed (any status) stays removed on later deploys.
+    // (The unique index covers active rows only, so onConflictDoNothing alone gave a removed role back.)
+    const [had] = await db
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(and(eq(memberships.orgId, orgIds[u.org]!), eq(memberships.userId, user.id), eq(memberships.roleKey, u.role)))
+      .limit(1);
+    if (!had) {
+      await db
+        .insert(memberships)
+        .values({ orgId: orgIds[u.org]!, userId: user.id, roleKey: u.role, approvalLimitPaise: u.limitPaise ?? null })
+        .onConflictDoNothing();
+    }
   }
   return { orgs: Object.keys(orgIds).length, users: SEED_USERS.length };
 }

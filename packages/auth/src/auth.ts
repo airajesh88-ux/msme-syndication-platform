@@ -20,6 +20,7 @@ import {
 } from "@msme/db";
 import { getEmail, getSms } from "@msme/core";
 import { currentPhoneRequest, OTP_TEMPLATE_ID } from "./phone-context";
+import { isBreachedPassword, passwordProblems } from "./passwords";
 import { authAudit, findUserByEmail, findUserById, isLocked, recordFailure, resetFailures } from "./audit-hooks";
 import { clientIp } from "@msme/config";
 
@@ -157,6 +158,17 @@ function buildAuth() {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // The same password rules as sign-up for a reset or a change (Better Auth checks only the length).
+        if (ctx.path === "/reset-password" || ctx.path === "/change-password") {
+          const pw = (ctx.body as { newPassword?: string } | undefined)?.newPassword;
+          if (pw) {
+            const problems = passwordProblems(pw);
+            if (problems.length) throw new APIError("BAD_REQUEST", { message: problems.join(". "), code: "WEAK_PASSWORD" });
+            if (process.env.CHECK_BREACHED_PASSWORDS === "true" && (await isBreachedPassword(pw))) {
+              throw new APIError("BAD_REQUEST", { message: "This password appears in known data breaches. Choose another.", code: "BREACHED_PASSWORD" });
+            }
+          }
+        }
         if (ctx.path === "/sign-in/email" || ctx.path === "/sign-in/email-otp" || ctx.path === "/email-otp/send-verification-otp") {
           const email = (ctx.body as { email?: string } | undefined)?.email;
           if (email) {

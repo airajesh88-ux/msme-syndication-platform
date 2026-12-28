@@ -143,6 +143,12 @@ export class SmtpEmailAdapter implements EmailAdapter {
     } catch (e) {
       // The server's own words can echo the login; give only the kind of failure.
       const code = (e as { code?: string; responseCode?: number }).responseCode ?? (e as { code?: string }).code ?? "unknown";
+      if (code === 535 || code === 534 || (e as { code?: string }).code === "EAUTH") {
+        throw new Error(
+          `The mail server refused the sign-in (${code}). Check SMTP_USER (the full mailbox address) and SMTP_PASSWORD ` +
+            "(for Gmail, a 16-character app password made with 2-Step Verification on, typed without spaces), then redeploy.",
+        );
+      }
       throw new Error(`The mail server refused the message (${code})`);
     }
   }

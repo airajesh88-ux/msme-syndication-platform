@@ -3,7 +3,7 @@ import { verifyAuditChain, writeAudit } from "@msme/audit";
 import { dataAccessEvents, exceptions, grievances, jobRuns, memoDecisions, type Tx } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
-import { act, actorOf, DomainError, type RequestContext } from "../context";
+import { act, requireStepUp, actorOf, DomainError, type RequestContext } from "../context";
 import { computeKris } from "../controls/kri";
 import { TERMINAL_STATES } from "../workflow/definition";
 
@@ -68,6 +68,7 @@ const rupees = (p: bigint) => `Rs ${(p / 100n).toLocaleString("en-IN")}`;
 
 /** A dated board pack: pipeline, forecast, fees, portfolio, risk indicators, exceptions and incidents (CEO-2). */
 export async function boardPack(ctx: RequestContext) {
+  await requireStepUp(ctx, "mis.view");
   return act(ctx, "mis.view", {}, async (tx) => {
     const asOf = new Date();
     const d30 = new Date(asOf.getTime() - 30 * 86_400_000);
@@ -121,6 +122,7 @@ export async function inspectionPack(ctx: RequestContext, input: { from: string;
   const from = new Date(`${input.from}T00:00:00Z`);
   const to = new Date(`${input.to}T23:59:59Z`);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw new DomainError("BAD_DATE", "Give a start and end date, start first");
+  await requireStepUp(ctx, "audit.read");
   if (to.getTime() - from.getTime() > 366 * 86_400_000) throw new DomainError("BAD_DATE", "An inspection pack covers at most a year");
   return act(ctx, "audit.read", {}, async (tx) => {
     const generatedAt = new Date();

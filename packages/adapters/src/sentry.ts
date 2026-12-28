@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { scrub, type ErrorReporter, type Logger } from "./observability";
+import { errorMessage, scrub, type ErrorReporter, type Logger } from "./observability";
 
 /**
  * Error reporting to Sentry over its plain HTTP envelope API, so no SDK is bundled.
@@ -35,7 +35,7 @@ export function buildEnvelope(err: unknown, opts: { dsn: string; environment?: s
     level: "error",
     environment: opts.environment ?? "unknown",
     release: opts.release,
-    exception: { values: [{ type: e.name || "Error", value: scrub(e.message) }] },
+    exception: { values: [{ type: e.name || "Error", value: errorMessage(e) }] },
     extra: { stack: e.stack ? scrub(e.stack) : undefined, ...JSON.parse(scrub(JSON.stringify(opts.context ?? {}))) },
   };
   const header = { event_id: eventId, sent_at: new Date().toISOString(), dsn: opts.dsn };
@@ -51,7 +51,7 @@ export function sentryReporter(
   const doFetch = opts.fetchImpl ?? fetch;
   return {
     capture(err, context) {
-      opts.logger?.error(err instanceof Error ? err.message : String(err), { ...context, stack: err instanceof Error ? err.stack : undefined });
+      opts.logger?.error(errorMessage(err), { ...context, stack: err instanceof Error ? err.stack : undefined });
       const { body } = buildEnvelope(err, { dsn: target.dsn, environment: opts.environment, release: opts.release, context });
       const p = doFetch(target.url, { method: "POST", headers: { "content-type": "application/x-sentry-envelope", "x-sentry-auth": target.auth }, body, signal: AbortSignal.timeout(3000) })
         .then(() => undefined)

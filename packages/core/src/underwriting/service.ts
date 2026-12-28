@@ -488,10 +488,14 @@ export function assessLender(f: Awaited<ReturnType<typeof dealFacts>>, profile: 
   if (revenue === null) soft.push({ key: "turnover", text: "Spread the latest year's financials (turnover is needed)" });
   else if (revenue < BigInt(h.minTurnoverPaise)) hard.push({ key: "turnover", text: "Turnover is below the lender's minimum" });
   check("vintage", f.vintageYears, (v) => v >= h.minVintageYears, (v) => `${v} years in business, below ${h.minVintageYears}`, "Get the incorporation date (MCA pull or company record)");
-  check("dscr", f.ratios?.dscrWithProposed ?? null, (v) => v >= h.minDscr, (v) => `DSCR ${v} is below ${h.minDscr}`, "Spread financials and set the tenor so DSCR can be worked out");
-  check("leverage", f.ratios?.debtToEbitda ?? null, (v) => v <= h.maxDebtToEbitda, (v) => `Debt to EBITDA ${v} is above ${h.maxDebtToEbitda}`, "Spread financials so debt to EBITDA can be worked out");
-  const cover = f.collaterals.length ? securityCover(f.collaterals, profile, f.deal.amountPaise).cover : null;
-  check("security_cover", cover, (v) => v >= h.minSecurityCover, (v) => `Security cover ${v} is below ${h.minSecurityCover}`, "Add the collateral to the register");
+  // Tested on unrounded values (shown rounded), so a value just under a lender's minimum does not round up to pass.
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const exactDscr = f.ratios ? (f.ratios.exact?.dscrWithProposed ?? f.ratios.dscrWithProposed) : null;
+  const exactLeverage = f.ratios ? (f.ratios.exact?.debtToEbitda ?? f.ratios.debtToEbitda) : null;
+  check("dscr", exactDscr, (v) => v >= h.minDscr, (v) => `DSCR ${r2(v)} is below ${h.minDscr}`, "Spread financials and set the tenor so DSCR can be worked out");
+  check("leverage", exactLeverage, (v) => v <= h.maxDebtToEbitda, (v) => `Debt to EBITDA ${r2(v)} is above ${h.maxDebtToEbitda}`, "Spread financials so debt to EBITDA can be worked out");
+  const cover = f.collaterals.length ? securityCover(f.collaterals, profile, f.deal.amountPaise).exactCover : null;
+  check("security_cover", cover, (v) => v >= h.minSecurityCover, (v) => `Security cover ${r2(v)} is below ${h.minSecurityCover}`, "Add the collateral to the register");
   check("bureau", f.bureauScore, (v) => v >= h.minBureauScore, (v) => `Lowest promoter bureau score ${v} is below ${h.minBureauScore}`, "Run the promoters' bureau checks");
   // Diligence standards: missing items are soft gaps that become tasks.
   if (f.statements.length < profile.diligence.auditedYears) soft.push({ key: "audited_years", text: `Spread ${profile.diligence.auditedYears} years of audited financials (have ${f.statements.length})` });

@@ -15,6 +15,8 @@ export function securityCover(collaterals: { securityType: string; marketValuePa
   });
   const counted = lines.reduce((a, l) => a + BigInt(l.countedPaise), 0n);
   const loan = BigInt(loanPaise);
-  const cover = loan === 0n ? 0 : Math.round((Number(counted) / Number(loan)) * 100) / 100;
-  return { cover, countedPaise: String(counted), lines };
+  const exact = loan === 0n ? 0 : Number(counted) / Number(loan);
+  const cover = Math.round(exact * 100) / 100;
+  // `cover` is for screens; checks use `exactCover`, so a cover just under the minimum is not rounded up to pass.
+  return { cover, exactCover: exact, countedPaise: String(counted), lines };
 }

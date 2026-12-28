@@ -50,6 +50,8 @@ export interface Ratios {
   dscr: number | null;
   dscrWithProposed: number | null;
   patMarginPct: number | null;
+  /** Unrounded values for policy and lender checks, so 1.245 fails a minimum of 1.25 (screens show the rounded ones). */
+  exact?: { dscrWithProposed: number | null; debtToEbitda: number | null };
 }
 
 const div = (a: number, b: number) => (b === 0 ? null : r2(a / b));
@@ -74,11 +76,14 @@ export function computeRatios(years: { fiscalYear: string; lines: Lines }[], pro
   const cashAccrual = v(cur, "pat") + v(cur, "depreciation") + v(cur, "interest");
   const service = v(cur, "interest") + v(cur, "current_maturities");
   let dscrWithProposed: number | null = null;
+  let dscrWithProposedExact: number | null = null;
   if (proposed && proposed.tenorMonths > 0) {
     const amount = Number(BigInt(proposed.amountPaise)) / 100;
     const yearlyPrincipal = amount / (proposed.tenorMonths / 12);
     const yearlyInterest = (amount * proposed.ratePct) / 100;
-    dscrWithProposed = div(cashAccrual, service + yearlyPrincipal + yearlyInterest);
+    const denominator = service + yearlyPrincipal + yearlyInterest;
+    dscrWithProposed = div(cashAccrual, denominator);
+    dscrWithProposedExact = denominator === 0 ? null : cashAccrual / denominator;
   }
   return {
     fiscalYear: sorted[0]!.fiscalYear,
@@ -94,6 +99,7 @@ export function computeRatios(years: { fiscalYear: string; lines: Lines }[], pro
     dscr: div(cashAccrual, service),
     dscrWithProposed,
     patMarginPct: revenue === 0 ? null : r2((v(cur, "pat") / revenue) * 100),
+    exact: { dscrWithProposed: dscrWithProposedExact, debtToEbitda: ebitda <= 0 ? null : totalDebt / ebitda },
   };
 }
 

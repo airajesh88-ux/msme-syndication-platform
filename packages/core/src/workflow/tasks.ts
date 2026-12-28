@@ -4,6 +4,7 @@ import { ROLES, rolesInActiveOrg, type RoleKey } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
 import { authUser, deals, devOutbox, organizations, slaTimers, tasks, workflowInstances, type Tx } from "@msme/db";
 import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { closeTimersTx } from "./sla";
 
 const myRoles = (ctx: RequestContext) => rolesInActiveOrg(ctx.principal).map((m) => m.roleKey as string);
 
@@ -109,8 +110,8 @@ export async function completeTask(ctx: RequestContext, raw: z.input<typeof comp
       .update(tasks)
       .set({ status: "done", completedAt: now, completedBy: ctx.principal.userId, completionNote: input.note, assigneeUserId: t.assigneeUserId ?? ctx.principal.userId, updatedAt: now, updatedBy: ctx.principal.userId, version: t.version + 1 })
       .where(eq(tasks.id, t.id));
-    // A timer already breached stays breached: finishing late is still late.
-    await tx.update(slaTimers).set({ status: "met", updatedAt: now }).where(and(eq(slaTimers.taskId, t.id), eq(slaTimers.status, "running")));
+    // Finishing late is still late, whether or not the hourly check has run since the deadline.
+    await closeTimersTx(tx, [t.id], now);
     await writeAudit(tx, actorOf(ctx), { action: "task.completed", entityType: "task", entityId: t.id, after: { dealRef: t.dealRef, title: t.title, late: t.dueAt < now } });
     return { ok: true, late: t.dueAt < now };
   });

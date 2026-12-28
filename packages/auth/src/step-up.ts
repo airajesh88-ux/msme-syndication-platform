@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { authSession, SYSTEM_CONTEXT, withTenant } from "@msme/db";
 import { getAuth } from "./auth";
-import { authAudit, recordFailure } from "./audit-hooks";
+import { authAudit } from "./audit-hooks";
 import { clientIp } from "@msme/config";
 
 /**
@@ -16,7 +16,8 @@ export async function stepUpWithTotp(headers: Headers, code: string): Promise<{ 
   try {
     await auth.api.verifyTOTP({ headers, body: { code } });
   } catch (err) {
-    await recordFailure(session.user.id, { ip: clientIp(headers), userAgent: headers.get("user-agent") }, "totp");
+    // The failure is already counted toward the lockout by the after hook in auth.ts
+    // (verify-totp runs through it); counting it here too locked people out after 3 codes.
     return { ok: false, message: err instanceof Error ? err.message : "That code is not right" };
   }
   await withTenant(SYSTEM_CONTEXT, (tx) => tx.update(authSession).set({ mfaVerifiedAt: new Date() }).where(eq(authSession.id, session.session.id)));

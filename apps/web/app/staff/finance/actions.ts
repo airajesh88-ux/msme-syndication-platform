@@ -1,8 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { addBankAccount, addPayee, approvePayout, confirmBankAccountCallback, createReferralPayout, exportPayoutBatch, recordReceipt, rejectPayout, resolveReconBreak, runJob } from "@msme/core";
+import { addBankAccount, addPayee, approvePayout, confirmBankAccountCallback, createReferralPayout, exportPayoutBatch, recordReceipt, rejectPayout, resolveReconBreak, runReconciliationNow } from "@msme/core";
 import { runAction, str } from "@/lib/actions";
-import { requireSession } from "@/lib/session";
 
 const done = <T,>(r: T & { ok: boolean }) => {
   if (r.ok) revalidatePath("/staff/finance");
@@ -39,13 +38,8 @@ export async function exportAction() {
   return done(await runAction((ctx) => exportPayoutBatch(ctx), "Batch file ready in the list below."));
 }
 export async function reconcileAction() {
-  const s = await requireSession();
-  const r = await runAction(async () => {
-    const out = await runJob("finance.reconcile", { triggeredBy: s.principal.userId });
-    if (out.status !== "succeeded") throw new Error(out.error);
-    return out;
-  }, "Reconciliation run.");
-  return done(r);
+  // Checked and audited in core (recon.run), not only by hiding the button.
+  return done(await runAction((ctx) => runReconciliationNow(ctx), "Reconciliation run."));
 }
 export async function resolveAction(_: unknown, fd: FormData) {
   return done(await runAction((ctx) => resolveReconBreak(ctx, { breakId: str(fd, "breakId"), note: str(fd, "note") }), "Marked resolved."));

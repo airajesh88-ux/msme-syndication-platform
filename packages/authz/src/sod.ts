@@ -5,7 +5,8 @@ import type { Permission } from "./catalog";
  * and returns a denial reason, or null when the actor is allowed.
  */
 export interface SodFacts {
-  preparedBy?: string | null; // memo or report preparer
+  preparedBy?: string | null; // memo or report preparer (for a deal, who sent it for approval)
+  memoAuthors?: string[]; // everyone who saved a version of the deal's credit memo
   originatedBy?: string | null; // RM who originated the deal
   bankAccountChangedBy?: (string | null)[]; // users who created or changed the payee account
   makerId?: string | null; // maker of a change request
@@ -33,8 +34,9 @@ export const SOD_RULES: SodRule[] = [
     id: "SOD-1",
     description: "The person who prepared a memo cannot approve it or vote on it",
     appliesTo: ["memo.approve", "credit.vote"],
-    facts: ["preparedBy"],
-    check: (a, f) => (f.preparedBy && f.preparedBy === a ? "You prepared this memo, so you cannot approve it or vote on it" : null),
+    facts: ["preparedBy", "memoAuthors"],
+    check: (a, f) =>
+      (f.preparedBy && f.preparedBy === a) || (f.memoAuthors ?? []).includes(a) ? "You prepared this memo, so you cannot approve it or vote on it" : null,
   },
   {
     id: "SOD-2",

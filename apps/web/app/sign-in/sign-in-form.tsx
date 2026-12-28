@@ -7,7 +7,7 @@ import { Alert, btnCls, btnSecondaryCls, Field, inputCls } from "@/components/ui
 
 // One answer for a wrong password and for a locked or inactive account, so the page never tells
 // anyone which accounts exist or what state they are in.
-const REFUSED = "Email or password is not right. After 5 wrong tries an account is locked for 15 minutes, so wait or reset your password if you have tried several times.";
+const REFUSED = "Email or password is not right. After 5 wrong tries an account is locked for 15 minutes, so wait, or use Forgot your password.";
 
 export function SignInForm({ ssoProviderId }: { ssoProviderId: string | null }) {
   const router = useRouter();
@@ -45,6 +45,7 @@ export function SignInForm({ ssoProviderId }: { ssoProviderId: string | null }) 
           <input name="password" type="password" autoComplete="current-password" required minLength={12} className={inputCls} />
         </Field>
         <button className={`${btnCls} w-full`} disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>
+        <p className="text-right text-sm"><Link href="/forgot-password" className="text-blue-800 underline">Forgot your password?</Link></p>
       </form>
       {error && <Alert tone="error">{error}</Alert>}
       <div className="grid gap-2">

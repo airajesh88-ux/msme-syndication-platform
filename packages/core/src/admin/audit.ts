@@ -3,6 +3,7 @@ import { verifyAuditChain, writeAudit } from "@msme/audit";
 import { auditEvents } from "@msme/db";
 import { z } from "zod";
 import { act, actorOf, type RequestContext } from "../context";
+import { csvCell } from "../csv";
 
 export const auditFilterSchema = z.object({
   actorUserId: z.string().uuid().optional(),
@@ -41,12 +42,7 @@ export async function verifyChainNow(ctx: RequestContext) {
   });
 }
 
-const csvCell = (v: unknown) => {
-  const s = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
-  // Neutralise spreadsheet formula injection and quote.
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-};
+
 
 /** Export needs step-up and is itself logged (SPEC 5.6). */
 export async function exportAudit(ctx: RequestContext, raw: z.input<typeof auditFilterSchema>) {

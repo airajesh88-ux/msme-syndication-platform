@@ -29,7 +29,7 @@ export default async function BorrowerMonitoringPage() {
               {subs.map((sub) => (
                 <div key={sub.id} className="mb-2 rounded border border-slate-200 p-2 text-sm">
                   <p className="font-medium">{sub.period}, submitted {fmtDate(sub.submittedAt)}</p>
-                  <ul className="list-disc pl-5">{v.tests.filter((t) => t.submissionId === sub.id).map((t) => { const c = cov.find((x) => x.id === t.covenantId); return <li key={t.id}>{c ? METRIC_LABELS[c.metric] : ""}: {t.value ?? "no data"} <Badge tone={t.result === "pass" ? "green" : t.result === "breach" ? "red" : "slate"}>{t.result === "breach" ? "below the covenant" : t.result.replace("_", " ")}</Badge></li>; })}</ul>
+                  <ul className="list-disc pl-5">{v.tests.filter((t) => t.submissionId === sub.id).map((t) => { const c = cov.find((x) => x.id === t.covenantId); return <li key={t.id}>{c ? METRIC_LABELS[c.metric] : ""}: {t.value ?? (t.result === "breach" ? "no meaningful value (zero or negative base)" : "no data")} <Badge tone={t.result === "pass" ? "green" : t.result === "breach" ? "red" : "slate"}>{t.result === "breach" ? "breaches the covenant" : t.result.replace("_", " ")}</Badge></li>; })}</ul>
                 </div>
               ))}
               {can && (

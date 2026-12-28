@@ -18,6 +18,8 @@ MIGRATE_URL="${DATABASE_URL_UNPOOLED:-$DATABASE_URL}"
 ENVIRONMENT="${VERCEL_ENV:-production}"
 
 if [ "$ENVIRONMENT" = "production" ]; then
+  # Same settings check the app runs at start-up, so a bad value stops the build, not the live site.
+  pnpm exec tsx packages/config/scripts/check-env.ts
   # Fail the build, not the live app: a failed build leaves the previous deployment serving.
   if [ -z "$CRON_SECRET" ] || [ "$(printf %s "$CRON_SECRET" | wc -c)" -lt 16 ]; then
     echo "Build stopped: production needs CRON_SECRET of at least 16 characters so the daily jobs can run." >&2

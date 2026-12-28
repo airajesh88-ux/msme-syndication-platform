@@ -1,8 +1,8 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { authUser, authVerification, signupThrottle, SYSTEM_CONTEXT, withTenant, SIGNUP_PROFILE_TYPES, type SignupProfileType } from "@msme/db";
-import { createSignupDraftTx, DomainError, getEmail, isFlagEnabled } from "@msme/core";
+import { createSignupDraftTx, DomainError, getEmail, isFlagEnabled, logger } from "@msme/core";
 import { getAuth } from "./auth";
 import { authAudit } from "./audit-hooks";
 import { isBreachedPassword, passwordProblems } from "./passwords";
@@ -31,18 +31,41 @@ async function assertOpen() {
   if (!(await isFlagEnabled("auth.self_signup"))) throw new DomainError("SIGNUP_OFF", "Sign-up is closed at the moment. Ask your contact at the arranger for an invitation.");
 }
 
-/** Counts recent attempts for each key and records this one; refuses once a limit is reached. */
-async function throttle(keys: { key: string; limit: number }[]) {
-  await withTenant(SYSTEM_CONTEXT, async (tx) => {
+/**
+ * Counts recent attempts for each key and records this one; refuses once a limit is reached.
+ * Returns the ids it recorded, so an attempt that failed on our side can be given back.
+ */
+export async function throttle(keys: { key: string; limit: number }[]): Promise<string[]> {
+  return withTenant(SYSTEM_CONTEXT, async (tx) => {
     const since = new Date(Date.now() - 60 * 60_000);
+    // One attempt at a time per key, so parallel requests cannot all pass the count.
+    for (const k of keys) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${k.key}))`);
     for (const k of keys) {
       const r = await tx.execute<{ n: number }>(sql`select count(*)::int n from signup_throttle where key_hash = ${k.key} and created_at > ${since}`);
       if ((r.rows[0]?.n ?? 0) >= k.limit) throw new DomainError("TOO_MANY", "Too many attempts from here. Try again in an hour.");
     }
-    await tx.insert(signupThrottle).values(keys.map((k) => ({ keyHash: k.key })));
+    const rows = await tx.insert(signupThrottle).values(keys.map((k) => ({ keyHash: k.key }))).returning({ id: signupThrottle.id });
     // Housekeeping: counters older than a day are no longer needed.
     await tx.delete(signupThrottle).where(lt(signupThrottle.createdAt, new Date(Date.now() - 24 * 60 * 60_000)));
+    return rows.map((r) => r.id);
   });
+}
+
+/** Gives back attempts recorded by throttle() when the failure was ours (for example, email is down). */
+export async function refundThrottle(ids: string[]) {
+  if (!ids.length) return;
+  await withTenant(SYSTEM_CONTEXT, (tx) => tx.delete(signupThrottle).where(inArray(signupThrottle.id, ids)));
+}
+
+/** Sends an email; when the mail service fails, the attempt is given back and the person told plainly. */
+export async function sendOrExplain(msg: { to: string; subject: string; text: string }, throttleIds: string[] = []) {
+  try {
+    await getEmail().send(msg);
+  } catch (err) {
+    await refundThrottle(throttleIds);
+    logger.error("email could not be sent", { error: err instanceof Error ? err.message : String(err) });
+    throw new DomainError("EMAIL_DOWN", "We can't send email right now, so no code was sent. Please try again later, or ask your contact at the arranger for help.");
+  }
 }
 
 export interface StartSignupInput {
@@ -58,18 +81,21 @@ export async function startSignup(input: StartSignupInput): Promise<{ ok: true }
   const email = normalise(input.email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new DomainError("INVALID", "Enter a valid email address");
   if (input.trap) return { ok: true };
-  await throttle([
+  const throttleIds = await throttle([
     { key: keyed("email", email), limit: LIMITS.perEmailPerHour },
     ...(input.ip ? [{ key: keyed("ip", input.ip), limit: LIMITS.perIpPerHour }] : []),
   ]);
   const base = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
   const [existing] = await withTenant(SYSTEM_CONTEXT, (tx) => tx.select({ id: authUser.id }).from(authUser).where(eq(authUser.email, email)));
   if (existing) {
-    await getEmail().send({
-      to: email,
-      subject: "You already have an account",
-      text: `Someone (probably you) tried to sign up with this email address, which already has an account.\n\nSign in at ${base}/sign-in, or reset your password there if you have forgotten it. If this was not you, you can ignore this email.`,
-    });
+    await sendOrExplain(
+      {
+        to: email,
+        subject: "You already have an account",
+        text: `Someone (probably you) tried to sign up with this email address, which already has an account.\n\nSign in at ${base}/sign-in, or reset your password at ${base}/forgot-password if you have forgotten it. If this was not you, you can ignore this email.`,
+      },
+      throttleIds,
+    );
     return { ok: true };
   }
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -77,13 +103,14 @@ export async function startSignup(input: StartSignupInput): Promise<{ ok: true }
     await tx.delete(authVerification).where(eq(authVerification.identifier, otpId(email)));
     await tx.insert(authVerification).values({ id: uuidv7(), identifier: otpId(email), value: JSON.stringify({ h: sha(code), attempts: 0 }), expiresAt: new Date(Date.now() + CODE_TTL_MS) });
   });
-  await getEmail().send({ to: email, subject: "Your sign-up code", text: `Your code is ${code}. It expires in 10 minutes.\n\nIf you did not ask for it, ignore this email; no account is created without it.` });
+  await sendOrExplain({ to: email, subject: "Your sign-up code", text: `Your code is ${code}. It expires in 10 minutes.\n\nIf you did not ask for it, ignore this email; no account is created without it.` }, throttleIds);
   return { ok: true };
 }
 
 async function checkCode(email: string, code: string): Promise<boolean> {
   return withTenant(SYSTEM_CONTEXT, async (tx) => {
-    const [row] = await tx.select().from(authVerification).where(and(eq(authVerification.identifier, otpId(email)), gt(authVerification.expiresAt, new Date())));
+    // Locked for the check, so parallel guesses wait their turn and the 3-attempt limit holds.
+    const [row] = await tx.select().from(authVerification).where(and(eq(authVerification.identifier, otpId(email)), gt(authVerification.expiresAt, new Date()))).for("update");
     if (!row) return false;
     const v = JSON.parse(row.value) as { h: string; attempts: number };
     if (v.attempts >= MAX_CODE_ATTEMPTS) return false;

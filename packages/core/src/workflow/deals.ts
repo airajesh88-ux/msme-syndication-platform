@@ -2,7 +2,7 @@ import { aliasedTable, and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { evaluate, AuthzError, type ResourceFacts } from "@msme/authz";
 import { writeAudit } from "@msme/audit";
-import { authUser, deals, mandateLetters, organizations, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
+import { authUser, deals, mandateLetters, memoVersions, organizations, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
 import { act, actorOf, DomainError, logDenial, logStaffAccess, read, type RequestContext } from "../context";
 import { platformOrgId, workflowConfig } from "./config";
 import { checklistStatusTx } from "../documents/service";
@@ -156,7 +156,13 @@ async function factsFor(tx: Tx, deal: typeof deals.$inferSelect, wf: typeof work
     .orderBy(desc(workflowTransitions.occurredAt))
     .limit(1);
   // The originator is whoever created the deal; a later change of relationship manager does not move it.
-  return { amountPaise: deal.amountPaise, preparedBy: submitted?.actor ?? null, originatedBy: deal.createdBy ?? deal.ownerUserId };
+  const authors = await tx.selectDistinct({ by: memoVersions.preparedBy }).from(memoVersions).where(eq(memoVersions.dealId, deal.id));
+  return {
+    amountPaise: deal.amountPaise,
+    preparedBy: submitted?.actor ?? null,
+    memoAuthors: authors.map((a) => a.by).filter((x): x is string => !!x),
+    originatedBy: deal.createdBy ?? deal.ownerUserId,
+  };
 }
 
 async function openRequiredTasks(tx: Tx, dealId: string, state: string) {

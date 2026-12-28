@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FieldCrypto, LocalKmsAdapter, scrub } from "../src";
+import { errorMessage, FieldCrypto, LocalKmsAdapter, scrub } from "../src";
 
 const crypto = new FieldCrypto(new LocalKmsAdapter(Buffer.alloc(32, 7).toString("base64")), "k".repeat(32));
 
@@ -61,5 +61,32 @@ describe("key rotation", () => {
     await expect(after.decrypt(value)).rejects.toThrow(/No key "local-v1"/);
     expect(after.lookupHash("abcde1234f")).toBe(before.lookupHash("ABCDE1234F"));
     expect(() => new LocalKmsAdapter("new-secret-new-secret-new-secret-5678", "Bad Id")).toThrow();
+  });
+});
+
+describe("failed database queries", () => {
+  const failed = Object.assign(new Error('Failed query: insert into "auth_user" ("email","name") values ($1, $2)\nparams: priya@example.test,Priya Shah'), {
+    name: "DrizzleQueryError",
+    cause: Object.assign(new Error('duplicate key value violates unique constraint "auth_user_email_unique"'), { code: "23505", constraint: "auth_user_email_unique" }),
+  });
+
+  it("keeps the database's reason and drops the query and its values", () => {
+    const m = errorMessage(failed);
+    expect(m).toContain("23505");
+    expect(m).toContain("auth_user_email_unique");
+    expect(m).not.toContain("priya");
+    expect(m).not.toContain("insert into");
+  });
+
+  it("hides the query and values in log lines and stacks", () => {
+    const line = scrub(JSON.stringify({ msg: "x", error: failed.message, stack: `DrizzleQueryError: ${failed.message}\n    at run (db.ts:1:1)` }));
+    expect(line).not.toContain("priya");
+    expect(line).not.toContain("Priya Shah");
+    expect(JSON.parse(line).msg).toBe("x");
+    expect(scrub(`${failed.message}\n    at run`)).toBe("Failed query [query and values hidden]\n    at run");
+  });
+
+  it("hides PAN and long digit runs written without a label", () => {
+    expect(scrub("borrower ABCDE1234F account 123456789012 ok")).toBe("borrower [pan] account [number] ok");
   });
 });

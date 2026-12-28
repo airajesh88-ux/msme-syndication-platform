@@ -27,11 +27,11 @@ import {
   type Tx,
 } from "@msme/db";
 import { sha256 } from "../crm/documents";
-import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, read, requireStepUp, type RequestContext } from "../context";
 import { notifyRole } from "../controls/exceptions";
 import { notifyOrg } from "../crm/notify";
 import { getStorage } from "../documents/storage";
-import { renderMemo, submittedBy } from "../memo/service";
+import { memoAuthors, renderMemo, submittedBy } from "../memo/service";
 import { simplePdf } from "../memo/pdf";
 import type { Figure } from "../memo/figures";
 import type { LenderProfile } from "../lenders/profile-schema";
@@ -41,8 +41,15 @@ import { platformOrgId } from "../workflow/config";
 import { band, fitScore } from "./matching";
 import { getESign } from "../esign/service";
 import { issueKfsTx, kfsGateTx } from "../compliance/kfs";
+import { closeTimersTx } from "../workflow/sla";
 
-const rupeesToPaise = (r: string | number) => BigInt(Math.round(Number(String(r).replace(/[,\s₹]/g, "")) * 100));
+/** Rupees as typed (commas, spaces and ₹ allowed, up to 2 decimals) to integer paise, without floating point. */
+const rupeesToPaise = (r: string | number) => {
+  const s = String(r).replace(/[,\s₹]/g, "");
+  const m = /^(\d{1,13})(?:\.(\d{1,2}))?$/.exec(s);
+  if (!m) throw new DomainError("INVALID", "Enter an amount in rupees, like 2,50,00,000 or 1500.50");
+  return BigInt(m[1]!) * 100n + BigInt((m[2] ?? "").padEnd(2, "0"));
+};
 const crore = (p: bigint | string) => Math.round((Number(BigInt(p)) / 1e9) * 100) / 100;
 
 async function dealState(tx: Tx, dealId: string) {
@@ -74,7 +81,7 @@ async function closeTasks(tx: Tx, where: { dealId: string; key?: string; id?: st
     .set({ status: "done", completedAt: now, completedBy: by, completionNote: note, updatedAt: now })
     .where(and(eq(tasks.dealId, where.dealId), eq(tasks.status, "open"), where.key ? eq(tasks.templateKey, where.key) : undefined, where.id ? eq(tasks.id, where.id) : undefined))
     .returning({ id: tasks.id });
-  for (const t of done) await tx.update(slaTimers).set({ status: "met", updatedAt: now }).where(and(eq(slaTimers.taskId, t.id), eq(slaTimers.status, "running")));
+  await closeTimersTx(tx, done.map((t) => t.id), now);
 }
 
 // ---------------------------------------------------------------- matching (staff)
@@ -241,7 +248,12 @@ const allocSchema = z.object({ dealId: z.string().uuid(), allocations: z.array(z
 export async function allocate(ctx: RequestContext, raw: z.input<typeof allocSchema>) {
   const input = allocSchema.parse(raw);
   return act(ctx, "matching.manage", {}, async (tx) => {
-    const { deal } = await dealState(tx, input.dealId);
+    const { deal, state } = await dealState(tx, input.dealId);
+    if (!["approved", "outreach", "lender_review"].includes(state)) {
+      throw new DomainError("WRONG_STAGE", "Allocations can only change before the borrower accepts the term sheet");
+    }
+    const sheets = await tx.select({ id: termSheets.id, status: termSheets.status }).from(termSheets).where(eq(termSheets.dealId, input.dealId)).for("update");
+    if (sheets.some((t) => t.status === "accepted")) throw new DomainError("TERM_SHEET_ACCEPTED", "The borrower has accepted the term sheet, so the allocations are fixed");
     const all = await tx.select().from(commitments).where(eq(commitments.dealId, input.dealId)).for("update");
     let total = 0n;
     const now = new Date();
@@ -257,6 +269,9 @@ export async function allocate(ctx: RequestContext, raw: z.input<typeof allocSch
     }
     const others = all.filter((c) => !input.allocations.some((a) => a.commitmentId === c.id)).reduce((s, c) => s + (c.allocatedPaise ?? 0n), 0n);
     if (total + others > deal.amountPaise) throw new DomainError("OVER_LOAN", "Allocations add up to more than the loan");
+    // A term sheet already sent shows the old shares; withdraw it so the borrower cannot accept out-of-date terms.
+    const stale = sheets.filter((t) => t.status === "issued").map((t) => t.id);
+    if (stale.length) await tx.update(termSheets).set({ status: "superseded" }).where(inArray(termSheets.id, stale));
     await writeAudit(tx, actorOf(ctx), { action: "deal_room.allocated", entityType: "deal", entityId: input.dealId, after: { allocations: input.allocations.map((a) => ({ commitmentId: a.commitmentId, paise: String(rupeesToPaise(a.amountRupees)) })), totalPaise: String(total + others) } });
     return { totalPaise: String(total + others), loanPaise: String(deal.amountPaise) };
   });
@@ -504,6 +519,7 @@ export async function lenderDealRoom(ctx: RequestContext, dealId: string) {
  */
 export async function exportDealPack(ctx: RequestContext, dealId: string) {
   const room = await lenderDealRoom(ctx, dealId);
+  await requireStepUp(ctx, "deal_room.view");
   const figures = await withTenant(SYSTEM_CONTEXT, async (tx) => {
     const [im] = await tx.select({ id: dealRoomItems.memoVersionId }).from(dealRoomItems).where(and(eq(dealRoomItems.dealId, dealId), eq(dealRoomItems.kind, "information_memorandum"))).orderBy(desc(dealRoomItems.sharedAt)).limit(1);
     if (!im?.id) return [];
@@ -685,7 +701,7 @@ export async function approveTermChanges(ctx: RequestContext, input: { dealId: s
     "memo.approve",
     async (tx) => {
       const { deal } = await dealState(tx, input.dealId);
-      return { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, input.dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
+      return { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, input.dealId), memoAuthors: await memoAuthors(tx, input.dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
     },
     async (tx) => {
       const { deal } = await dealState(tx, input.dealId);

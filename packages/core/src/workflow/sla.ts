@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, lt } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { writeAudit } from "@msme/audit";
 import { authUser, devOutbox, memberships, slaTimers, tasks, type Tx } from "@msme/db";
@@ -7,6 +7,23 @@ import { defineJob } from "../jobs/runner";
 import { workflowConfig } from "./config";
 
 const SYSTEM = { userId: null, orgId: null };
+
+/**
+ * Closes the running deadline timers of finished tasks. A task finished after its deadline counts as
+ * late even when the hourly check had not yet run (otherwise late work showed as on time in the KRIs).
+ */
+export async function closeTimersTx(tx: Tx, taskIds: string[], now = new Date()) {
+  if (!taskIds.length) return;
+  await tx
+    .update(slaTimers)
+    .set({
+      status: "met",
+      breachCount: sql`greatest(${slaTimers.breachCount}, case when ${slaTimers.dueAt} < ${now} then 1 else 0 end)`,
+      firstBreachedAt: sql`coalesce(${slaTimers.firstBreachedAt}, case when ${slaTimers.dueAt} < ${now} then ${slaTimers.dueAt} end)`,
+      updatedAt: now,
+    })
+    .where(and(inArray(slaTimers.taskId, taskIds), eq(slaTimers.status, "running")));
+}
 
 /**
  * SLA check (SPEC 6.1): the first missed deadline escalates the task to the owner's manager
@@ -27,7 +44,8 @@ defineJob("workflow.sla_check", "Escalate missed task deadlines; raise an except
   let closed = 0;
   for (const { timer, task } of due) {
     if (task.status !== "open") {
-      await tx.update(slaTimers).set({ status: task.status === "done" ? "met" : "cancelled", updatedAt: now }).where(eq(slaTimers.id, timer.id));
+      if (task.status === "done") await closeTimersTx(tx, [task.id], task.completedAt ?? now);
+      else await tx.update(slaTimers).set({ status: "cancelled", updatedAt: now }).where(eq(slaTimers.id, timer.id));
       closed++;
       continue;
     }

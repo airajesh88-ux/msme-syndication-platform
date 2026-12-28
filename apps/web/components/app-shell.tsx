@@ -5,14 +5,17 @@ import { ROLES } from "@msme/authz";
 import { visibleSections } from "@/lib/admin-sections";
 import { workspaceLinks } from "@/lib/workspace";
 import type { SessionState } from "@/lib/session";
-import { ACTIVE_ORG_COOKIE, homeFor } from "@/lib/session";
+import { ACTIVE_ORG_COOKIE, homeFor, requireSession } from "@/lib/session";
 import { SignOutButton } from "./sign-out-button";
 
 type Ok = Extract<SessionState, { kind: "ok" }>;
 
 async function switchOrg(fd: FormData) {
   "use server";
-  const orgId = String(fd.get("orgId"));
+  // Only an organisation the signed-in person belongs to (the session falls back anyway; this keeps junk out of the cookie).
+  const s = await requireSession();
+  const orgId = String(fd.get("orgId") ?? "");
+  if (!s.orgs.some((o) => o.orgId === orgId)) redirect("/");
   const jar = await cookies();
   jar.set(ACTIVE_ORG_COOKIE, orgId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" });
   redirect("/");

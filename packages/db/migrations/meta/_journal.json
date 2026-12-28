@@ -253,6 +253,13 @@
       "when": 1798300968129,
       "tag": "0035_ip_allowlist_platform_read",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798489201794,
+      "tag": "0036_definer_search_path",
+      "breakpoints": true
     }
   ]
 }

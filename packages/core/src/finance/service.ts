@@ -28,11 +28,13 @@ import { getFieldCrypto } from "../adapters";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
 import { act, actorOf, DomainError, read, type RequestContext } from "../context";
+import { csvCell } from "../csv";
+import { istDate, istYear } from "../time";
 import { notifyRole, raiseException, recordControlRun } from "../controls/exceptions";
 import { notifyOrg } from "../crm/notify";
 import { sha256 } from "../crm/documents";
 import { getStorage } from "../documents/storage";
-import { defineJob } from "../jobs/runner";
+import { defineJob, runJob } from "../jobs/runner";
 
 export type FinanceRules = { invoice_due_days: number; tds_bps: number; payout_dual_approval_above_paise: string; penny_name_match_pct: number };
 const SYSTEM = { userId: null, orgId: null };
@@ -56,8 +58,9 @@ export const rupees = (p: bigint | string) => {
 };
 /** Basis points of an amount, rounded half up to the paisa. */
 export const bpsOf = (amount: bigint, bps: number) => (amount * BigInt(bps) + 5_000n) / 10_000n;
-const today = () => new Date().toISOString().slice(0, 10);
-const addDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+// Business dates are Indian dates: a lender confirming today's date at 01:00 IST must not be told it is in the future.
+const today = () => istDate();
+const addDays = (days: number) => istDate(new Date(), days);
 
 async function dealState(tx: Tx, dealId: string) {
   const [row] = await tx.select({ deal: deals, state: workflowInstances.state }).from(deals).innerJoin(workflowInstances, and(eq(workflowInstances.entityType, "deal"), eq(workflowInstances.entityId, deals.id))).where(eq(deals.id, dealId));
@@ -152,7 +155,7 @@ export async function maybeIssueInvoiceTx(tx: Tx, dealId: string) {
   const gstBps = await gstRateBps(tx);
   const base = letter.feePaise;
   const gst = bpsOf(base, gstBps);
-  const year = new Date().getFullYear();
+  const year = istYear();
   // Invoice numbers must run without gaps, so one invoice is numbered at a time (a sequence could leave gaps).
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('invoice_no'))`);
   const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(invoices).where(sql`invoice_no like ${`INV-${year}-%`}`);
@@ -184,6 +187,11 @@ export async function recordReceipt(ctx: RequestContext, raw: z.input<typeof rec
   return act(ctx, "invoice.manage", {}, async (tx) => {
     const [inv] = await tx.select().from(invoices).where(eq(invoices.id, input.invoiceId)).for("update");
     if (!inv || inv.status === "cancelled") throw new DomainError("NOT_FOUND", "Invoice not found");
+    if (input.receivedOn > today()) throw new DomainError("BAD_DATE", "The date received cannot be in the future");
+    const [{ before } = { before: "0" }] = await tx.select({ before: sql<string>`coalesce(sum(amount_paise), 0)::text` }).from(receipts).where(eq(receipts.invoiceId, inv.id));
+    const outstanding = inv.totalPaise - BigInt(before);
+    if (outstanding <= 0n) throw new DomainError("ALREADY_PAID", "This invoice is already paid in full");
+    if (amount > outstanding) throw new DomainError("OVERPAID", `That is more than the ₹${rupees(outstanding)} still due on this invoice`);
     await tx.insert(receipts).values({ invoiceId: inv.id, amountPaise: amount, receivedOn: input.receivedOn, reference: input.reference, recordedBy: ctx.principal.userId });
     const [{ s } = { s: "0" }] = await tx.select({ s: sql<string>`coalesce(sum(amount_paise), 0)::text` }).from(receipts).where(eq(receipts.invoiceId, inv.id));
     const paid = BigInt(s) >= inv.totalPaise;
@@ -356,10 +364,17 @@ export async function rejectPayout(ctx: RequestContext, input: { payoutId: strin
 /** Writes every approved payout into one bank batch file (CSV), kept write-once with its fingerprint. */
 export async function exportPayoutBatch(ctx: RequestContext) {
   return act(ctx, "payout.approve", { noSubject: true }, async (tx) => {
-    const rows = await tx.select({ p: payouts, a: bankAccounts, payee: payees }).from(payouts).innerJoin(bankAccounts, eq(bankAccounts.id, payouts.bankAccountId)).innerJoin(payees, eq(payees.id, payouts.payeeId)).where(eq(payouts.status, "approved"));
+    // Lock the approved payouts, so two exports at once (a double click, two people) cannot put the
+    // same payouts in two bank files: the second waits, then finds them already exported.
+    const rows = await tx
+      .select({ p: payouts, a: bankAccounts, payee: payees })
+      .from(payouts)
+      .innerJoin(bankAccounts, eq(bankAccounts.id, payouts.bankAccountId))
+      .innerJoin(payees, eq(payees.id, payouts.payeeId))
+      .where(eq(payouts.status, "approved"))
+      .for("update", { of: payouts });
     if (!rows.length) throw new DomainError("NONE", "No approved payouts to export");
     const c = getFieldCrypto();
-    const csvCell = (s: string) => `"${s.replace(/"/g, '""')}"`;
     const lines = ["payee,account_holder,account_number,ifsc,amount_inr,reference"];
     let total = 0n;
     for (const r of rows) {
@@ -368,11 +383,16 @@ export async function exportPayoutBatch(ctx: RequestContext) {
       total += r.p.netPaise;
     }
     const body = new TextEncoder().encode(lines.join("\n") + "\n");
-    const filename = `payouts-${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 6)}.csv`;
+    const filename = `payouts-${istDate()}-${crypto.randomUUID().slice(0, 6)}.csv`;
     const key = `payout-batches/${filename}`;
     const stored = await getStorage().put(key, body, { contentType: "text/csv", writeOnce: true });
     const [b] = await tx.insert(payoutBatches).values({ filename, storageKey: key, sha256: stored.sha256, count: rows.length, totalPaise: total, exportedBy: ctx.principal.userId }).returning();
-    await tx.update(payouts).set({ status: "exported", batchId: b!.id }).where(inArray(payouts.id, rows.map((r) => r.p.id)));
+    const moved = await tx
+      .update(payouts)
+      .set({ status: "exported", batchId: b!.id })
+      .where(and(inArray(payouts.id, rows.map((r) => r.p.id)), eq(payouts.status, "approved")))
+      .returning({ id: payouts.id });
+    if (moved.length !== rows.length) throw new DomainError("STALE", "Some of these payouts were exported at the same time by someone else. Refresh and try again.");
     await writeAudit(tx, actorOf(ctx), { action: "payout.batch_exported", entityType: "payout_batch", entityId: b!.id, after: { count: rows.length, totalPaise: String(total), sha256: stored.sha256 } });
     return b!;
   });
@@ -388,6 +408,14 @@ export async function readPayoutBatch(ctx: RequestContext, batchId: string) {
 }
 
 // ---------------------------------------------------------------- reconciliation
+
+/** "Run reconciliation now" from the finance page: needs recon.run, is audited, then runs the job. */
+export async function runReconciliationNow(ctx: RequestContext) {
+  await act(ctx, "recon.run", {}, (tx) => writeAudit(tx, actorOf(ctx), { action: "recon.run_requested", entityType: "job", entityId: "finance.reconcile" }));
+  const out = await runJob("finance.reconcile", { triggeredBy: ctx.principal.userId });
+  if (out.status !== "succeeded") throw new DomainError("JOB_FAILED", "The reconciliation run failed. Admin > Health shows the error.");
+  return out;
+}
 
 type Break = { kind: string; dealId: string | null; code: string; detail: Record<string, unknown> };
 

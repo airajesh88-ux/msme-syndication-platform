@@ -65,8 +65,12 @@ describe("staff sign-in with password and authenticator app (M1)", () => {
     const b = new Browser();
     await b.call("/sign-in/email", { email, password: PW });
     await b.call("/two-factor/verify-totp", { code: totp(secret) });
+    const before = (await getDb().select().from(authUser).where(eq(authUser.email, email)))[0]!.failedSignInCount ?? 0;
     const bad = await stepUpWithTotp(b.headers(), "123456");
     expect(bad.ok).toBe(false);
+    // One wrong code counts once toward the lockout (not twice: hook and caller).
+    const after = (await getDb().select().from(authUser).where(eq(authUser.email, email)))[0]!.failedSignInCount ?? 0;
+    expect(after - before).toBe(1);
     const logged = await getDb().execute(sql`select count(*)::int n from audit_events where action = 'auth.step_up.failed'`);
     expect((logged.rows[0] as { n: number }).n).toBeGreaterThan(0);
   });
@@ -201,8 +205,30 @@ describe("invitations (M1)", () => {
     await expect(acceptInvitation({ token, password: "Borrower-Strong-Pass-9", code: "000000", headers: new Browser().headers() })).rejects.toMatchObject({ code: "BAD_CODE" });
     await sendInvitationCode(token);
     const code = (await latestMail(email)).match(/\b(\d{6})\b/)![1]!;
+    // A weak password is refused before the code is checked, so the same code still works afterwards.
+    await expect(acceptInvitation({ token, password: "director-castings-1", code, headers: new Browser().headers() })).rejects.toMatchObject({ code: "WEAK_PASSWORD" });
     await acceptInvitation({ token, password: "Borrower-Strong-Pass-9", code, headers: new Browser().headers() }).catch(() => undefined);
     expect((await lookupInvitation(token)).state).toBe("used");
+  });
+});
+
+describe("forgotten password", () => {
+  it("emails a one-hour reset link; the new password must follow the rules; the link works once", async () => {
+    const admin = await ctxFor("admin@arranger.example.test");
+    const email = "forgetful@bank.example.test";
+    await inviteUser(admin, { orgId: await orgId("Demo Bank Ltd (synthetic)"), email, name: "Forgetful Person", roleKey: "lender_viewer" });
+    const token = (await latestMail(email)).match(/\/invite\/([A-Za-z0-9_-]+)/)![1]!;
+    await acceptInvitation({ token, password: "First-Strong-Pass-55", headers: new Browser().headers() }).catch(() => undefined);
+    const b = new Browser("203.0.113.91");
+    expect((await b.call("/request-password-reset", { email, redirectTo: "/reset-password" })).status).toBe(200);
+    const link = (await latestMail(email)).match(/\/reset-password\/([A-Za-z0-9_-]+)/);
+    expect(link).not.toBeNull();
+    const resetToken = link![1]!;
+    const weak = await b.call("/reset-password", { newPassword: "password1234", token: resetToken });
+    expect(weak.status).toBe(400);
+    expect((await b.call("/reset-password", { newPassword: "Second-Strong-Pass-66", token: resetToken })).status).toBe(200);
+    expect((await b.call("/reset-password", { newPassword: "Third-Strong-Pass-77", token: resetToken })).status).toBe(400);
+    expect((await new Browser("203.0.113.92").call("/sign-in/email", { email, password: "Second-Strong-Pass-66" })).status).toBe(200);
   });
 });
 

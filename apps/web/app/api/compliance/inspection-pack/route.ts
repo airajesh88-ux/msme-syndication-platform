@@ -15,6 +15,7 @@ export async function GET(req: Request) {
     const p = await inspectionPack(s.ctx, { from, to });
     return new Response(json(p), { headers: { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="inspection-pack-${from}-to-${to}.json"`, "x-content-type-options": "nosniff", "cache-control": "private, no-store" } });
   } catch (e) {
+    if (e instanceof AuthzError && e.code === "STEP_UP_REQUIRED") return Response.redirect(new URL(`/step-up?next=${encodeURIComponent("/admin/audit")}`, req.url), 303);
     if (e instanceof AuthzError) return new Response("Forbidden", { status: 403 });
     if (e instanceof DomainError) return new Response(e.message, { status: 400 });
     throw e;

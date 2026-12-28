@@ -112,7 +112,10 @@ export async function withTenant<T>(ctx: TenantContext, fn: (tx: Tx) => Promise<
       set_config('app.user_id', ${ctx.userId ?? ""}, true),
       set_config('app.org_id', ${ctx.orgId ?? ""}, true),
       set_config('app.platform', ${ctx.platform ? "on" : "off"}, true),
-      set_config('app.request_id', ${ctx.requestId ?? ""}, true)`);
+      set_config('app.request_id', ${ctx.requestId ?? ""}, true),
+      set_config('statement_timeout', '30s', true)`);
+    // statement_timeout: a stuck query gives up after 30 seconds instead of holding a connection
+    // until the hosting platform stops the function.
     return depthStore.run(depth + 1, () => fn(tx));
   });
 }

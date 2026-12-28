@@ -1,7 +1,8 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import { auditHead, checkpointStillPresent, verifyAuditChain, writeAudit } from "@msme/audit";
 import { jobRuns, SYSTEM_CONTEXT, withTenant, type Tx } from "@msme/db";
 import { raiseException, recordControlRun } from "../controls/exceptions";
+import { errorMessage } from "@msme/adapters";
 import { getErrorReporter, logger } from "../adapters";
 
 /**
@@ -29,7 +30,8 @@ export async function runJob(name: string, opts: { triggeredBy?: string | null; 
     logger.info("job succeeded", { job: name, runId: run!.id });
     return { id: run!.id, status: "succeeded" as const, detail };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    // Safe text only: a failed query's message carries its SQL and values (names, emails, numbers).
+    const message = errorMessage(err);
     await withTenant(SYSTEM_CONTEXT, (tx) => tx.update(jobRuns).set({ status: "failed", finishedAt: new Date(), error: message }).where(eq(jobRuns.id, run!.id)));
     logger.error("job failed", { job: name, runId: run!.id, error: message });
     if (process.env.SENTRY_DSN) {
@@ -39,6 +41,23 @@ export async function runJob(name: string, opts: { triggeredBy?: string | null; 
     }
     return { id: run!.id, status: "failed" as const, error: message };
   }
+}
+
+/**
+ * A run still "running" long after it started was cut off (the host stopped the function at its
+ * time limit). Mark it failed, so Health shows it and the next run is not confused by it.
+ */
+export async function reapStuckJobRuns(olderThanMinutes = 15) {
+  const cutoff = new Date(Date.now() - olderThanMinutes * 60_000);
+  const rows = await withTenant(SYSTEM_CONTEXT, (tx) =>
+    tx
+      .update(jobRuns)
+      .set({ status: "failed", finishedAt: new Date(), error: "Stopped before it finished (the server's time limit); it will run again" })
+      .where(and(eq(jobRuns.status, "running"), lt(jobRuns.startedAt, cutoff)))
+      .returning({ id: jobRuns.id, job: jobRuns.job }),
+  );
+  if (rows.length) logger.warn("job runs cut off before finishing were marked failed", { runs: rows.map((r) => r.job) });
+  return rows.length;
 }
 
 /** Runs a job if it has not started in the last few minutes (used on page loads, since the PoC's cron runs only daily). */
@@ -53,14 +72,15 @@ export async function runIfStale(name: string, minutes: number) {
 /** Nightly audit chain verification (SPEC 7): recompute every link and check the last checkpoint still exists. */
 defineJob("audit.verify_chain", "Verify the audit log hash chain", async (tx) => {
   const breaks = await verifyAuditChain(tx);
-  const [prev] = await tx
+  const earlier = await tx
     .select({ detail: jobRuns.detail })
     .from(jobRuns)
     .where(eq(jobRuns.job, "audit.verify_chain"))
     .orderBy(desc(jobRuns.startedAt))
     .offset(1)
     .limit(10);
-  const lastCheckpoint = (prev?.detail as { head?: { seq: number; hash: string } } | null)?.head;
+  // The latest earlier run that recorded a head (a failed run records none, which must not skip the check).
+  const lastCheckpoint = earlier.map((r) => (r.detail as { head?: { seq: number; hash: string } } | null)?.head).find((h) => !!h);
   const truncated = lastCheckpoint ? !(await checkpointStillPresent(tx, lastCheckpoint)) : false;
   const head = await auditHead(tx);
   let exceptionId: string | null = null;

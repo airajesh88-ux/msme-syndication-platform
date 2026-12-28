@@ -3,7 +3,7 @@ import { z } from "zod";
 import { writeAudit } from "@msme/audit";
 import { DECLINE_REASONS, declineKey } from "../workflow/definition";
 import { evaluate } from "@msme/authz";
-import { attachments, authUser, committeeMeetings, committeeVotes, deals, memoDecisions, memoVersions, scores, slaTimers, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
+import { attachments, authUser, committeeMeetings, committeeVotes, deals, memoDecisions, memoVersions, scores, tasks, workflowInstances, workflowTransitions, type Tx } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
 import { act, actorOf, DomainError, logStaffAccess, read, type RequestContext } from "../context";
@@ -15,6 +15,7 @@ import { repaymentSchedule, scheduleByYear } from "../underwriting/schedule";
 import { platformOrgId } from "../workflow/config";
 import { buildFigures, changedFigures, DEFAULT_SECTIONS, figuresHash, fillText, findDeviations, FORMAT_SECTIONS, verifySections, type CreditPolicy, type Deviation, type Figure, type Section } from "./figures";
 import { simplePdf } from "./pdf";
+import { closeTimersTx } from "../workflow/sla";
 
 async function cfg<T>(tx: Tx, key: string) {
   const v = await getEffectiveConfigTx(tx, key);
@@ -57,6 +58,12 @@ export async function submittedBy(tx: Tx, dealId: string) {
   return t?.actor ?? null;
 }
 
+/** Everyone who saved a version of the deal's memo; none of them may approve it or vote on it (SOD-1). */
+export async function memoAuthors(tx: Tx, dealId: string): Promise<string[]> {
+  const rows = await tx.selectDistinct({ by: memoVersions.preparedBy }).from(memoVersions).where(eq(memoVersions.dealId, dealId));
+  return rows.map((r) => r.by).filter((x): x is string => !!x);
+}
+
 const sectionsSchema = z.array(z.object({ key: z.string().min(1).max(40), title: z.string().trim().min(2).max(120), text: z.string().trim().max(8000) })).min(1).max(20);
 const saveSchema = z.object({ dealId: z.string().uuid(), sections: sectionsSchema });
 
@@ -85,7 +92,7 @@ export async function saveMemo(ctx: RequestContext, raw: z.input<typeof saveSche
         .set({ status: "done", completedAt: now, completedBy: ctx.principal.userId, completionNote: `Memo version ${m!.versionNo} verified`, updatedAt: now, updatedBy: ctx.principal.userId })
         .where(and(eq(tasks.dealId, input.dealId), eq(tasks.templateKey, "draft_memo"), eq(tasks.status, "open")))
         .returning({ id: tasks.id });
-      for (const t of done) await tx.update(slaTimers).set({ status: "met", updatedAt: now }).where(and(eq(slaTimers.taskId, t.id), eq(slaTimers.status, "running")));
+      await closeTimersTx(tx, done.map((t) => t.id), now);
       closedTask = done.length > 0;
     }
     await writeAudit(tx, actorOf(ctx), { action: "memo.saved", entityType: "deal", entityId: input.dealId, after: { version: m!.versionNo, verified: verification.ok, problems: verification.problems, deviations: deviations.map((d) => d.key) } });
@@ -193,7 +200,7 @@ async function dealForCommittee(tx: Tx, dealId: string) {
 
 async function voteFacts(tx: Tx, dealId: string) {
   const { deal } = await dealForCommittee(tx, dealId);
-  return { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
+  return { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), memoAuthors: await memoAuthors(tx, dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
 }
 
 /** Opens a committee meeting for a deal above the committee threshold, with the quorum fixed now. */
@@ -257,7 +264,7 @@ export async function memoView(ctx: RequestContext, dealId: string) {
     const meeting = meetings[0] ?? null;
     const votes = meeting ? await tx.select({ v: committeeVotes, by: authUser.name }).from(committeeVotes).leftJoin(authUser, eq(authUser.id, committeeVotes.voterId)).where(eq(committeeVotes.meetingId, meeting.id)) : [];
     const committee = await needsCommitteeTx(tx, deal.amountPaise);
-    const facts = { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
+    const facts = { amountPaise: deal.amountPaise, preparedBy: await submittedBy(tx, dealId), memoAuthors: await memoAuthors(tx, dealId), originatedBy: deal.createdBy ?? deal.ownerUserId };
     const canVote = evaluate(ctx.principal, "credit.vote", facts);
     const canApprove = evaluate(ctx.principal, "memo.approve", facts);
     // Repayment schedule at the underwriting rate assumption (role review CR-2).

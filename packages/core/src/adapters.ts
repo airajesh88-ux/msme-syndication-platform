@@ -15,6 +15,28 @@ let email: EmailAdapter | null = null;
  * brevo or resend (with EMAIL_API_KEY and EMAIL_FROM); otherwise every
  * message goes to the synthetic outbox (admin console > Outbox), as before.
  */
+/**
+ * Sends through a real provider and reports every failure to the error reporter (Sentry when set).
+ * Some senders run in the background and only log (Better Auth's sign-in codes and password resets),
+ * so without this a broken mail login would only show up as people waiting for codes that never come.
+ */
+class ReportingEmailAdapter implements EmailAdapter {
+  readonly name: string;
+  constructor(private inner: EmailAdapter) {
+    this.name = inner.name;
+  }
+  async send(msg: Parameters<EmailAdapter["send"]>[0]) {
+    try {
+      await this.inner.send(msg);
+    } catch (err) {
+      const r = getErrorReporter();
+      r.capture(err, { where: "email", provider: this.inner.name });
+      await r.flush?.();
+      throw err;
+    }
+  }
+}
+
 function emailFromEnv(): EmailAdapter {
   const provider = process.env.EMAIL_PROVIDER;
   const apiKey = process.env.EMAIL_API_KEY;
@@ -28,10 +50,10 @@ function emailFromEnv(): EmailAdapter {
       from,
       fromName: process.env.EMAIL_FROM_NAME,
     });
-    return new RoutingEmailAdapter(smtp, outboxEmail);
+    return new RoutingEmailAdapter(new ReportingEmailAdapter(smtp), outboxEmail);
   }
   if ((provider === "brevo" || provider === "resend") && apiKey && from) {
-    return new RoutingEmailAdapter(new HttpEmailAdapter({ provider, apiKey, from, fromName: process.env.EMAIL_FROM_NAME }), outboxEmail);
+    return new RoutingEmailAdapter(new ReportingEmailAdapter(new HttpEmailAdapter({ provider, apiKey, from, fromName: process.env.EMAIL_FROM_NAME })), outboxEmail);
   }
   return outboxEmail;
 }

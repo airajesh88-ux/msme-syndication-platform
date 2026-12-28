@@ -2,6 +2,7 @@ import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import {
   AuthzError,
   evaluate,
+  STEP_UP_WINDOW_MS,
   type Permission,
   type Principal,
   type ResourceFacts,
@@ -137,6 +138,19 @@ export async function act<T>(
     }
     return fn(tx);
   });
+}
+
+/**
+ * Exporting business data needs a fresh second factor (SPEC 5: step-up for exports), on top of the
+ * export's own read permission. Throws STEP_UP_REQUIRED (logged) when the last check is too old.
+ */
+export async function requireStepUp(ctx: RequestContext, permission: Permission) {
+  const at = ctx.principal.mfaVerifiedAt;
+  if (!at || Date.now() - at.getTime() > STEP_UP_WINDOW_MS) {
+    const reason = "Confirm with your second factor to export";
+    await logDenial(ctx, permission, "STEP_UP_REQUIRED", reason);
+    throw new AuthzError("STEP_UP_REQUIRED", reason, permission);
+  }
 }
 
 export async function logDenial(ctx: RequestContext, permission: string, code: string, reason: string, rule?: string) {

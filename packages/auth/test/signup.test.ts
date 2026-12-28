@@ -254,6 +254,42 @@ describe("self sign-up: staff review", () => {
   });
 });
 
+describe("when email cannot be sent", () => {
+  it("a sign-up code that could not be sent does not use up the person's tries, and says so plainly", async () => {
+    const broken = { name: "broken-live", send: async () => { throw new Error("The mail server refused the sign-in (535)"); } };
+    setAdapters({ email: broken });
+    try {
+      for (let i = 0; i < 4; i++) {
+        await expect(startSignup({ email: "mail.down@forge.example.test", ip: "198.51.100.77" })).rejects.toMatchObject({ code: "EMAIL_DOWN" });
+      }
+    } finally {
+      const { resetEmailAdapter } = await import("@msme/core");
+      resetEmailAdapter();
+    }
+    // Email works again: the person can still ask for a code.
+    await expect(startSignup({ email: "mail.down@forge.example.test", ip: "198.51.100.77" })).resolves.toEqual({ ok: true });
+  });
+
+  it("an owner set-up link that could not be emailed is withdrawn, so the next deploy sends a new one", async () => {
+    process.env.OWNER_EMAIL = "owner.retry@arranger.example.test";
+    const sent: { to: string; text: string }[] = [];
+    let fail = true;
+    setAdapters({ email: { name: "flaky-live", send: async (m: { to: string; subject: string; text: string }) => { if (fail) throw new Error("535"); sent.push(m); } } });
+    try {
+      expect((await ensureOwnerInvitation(() => undefined)).status).toBe("email_failed");
+      fail = false;
+      expect((await ensureOwnerInvitation(() => undefined)).status).toBe("sent");
+      expect(sent).toHaveLength(1);
+      const token = sent[0]!.text.match(/\/invite\/([A-Za-z0-9_-]+)/)![1]!;
+      expect((await lookupInvitation(token)).state).toBe("valid");
+    } finally {
+      delete process.env.OWNER_EMAIL;
+      const { resetEmailAdapter } = await import("@msme/core");
+      resetEmailAdapter();
+    }
+  });
+});
+
 describe("staff invitations and owner set-up", () => {
   it("Send again replaces the link: the new one works, the old one stops", async () => {
     const admin = await ctxFor("admin@arranger.example.test");

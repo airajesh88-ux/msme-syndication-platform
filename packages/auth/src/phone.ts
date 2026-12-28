@@ -2,7 +2,7 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { authSession, authUser, authVerification, getDb, SYSTEM_CONTEXT, withTenant } from "@msme/db";
-import { getEmail, getFieldCrypto, getSms } from "@msme/core";
+import { getEmail, getFieldCrypto, getSms, logger } from "@msme/core";
 import { authAudit } from "./audit-hooks";
 import { OTP_TEMPLATE_ID, phoneContext } from "./phone-context";
 import { getAuth } from "./auth";
@@ -126,28 +126,38 @@ export async function startPhoneEnrolment(headers: Headers, rawPhone: string): P
 /** Confirms the code; the number is saved for sign-in and the account's email is told. */
 export async function confirmPhoneEnrolment(headers: Headers, code: string): Promise<{ last4: string }> {
   const { user } = await signedInUser(headers);
-  const db = getDb();
-  const [v] = await db.select().from(authVerification).where(eq(authVerification.identifier, `phone-enrol:${user.id}`));
-  if (!v || v.expiresAt.getTime() < Date.now()) throw new PhoneError("BAD_CODE", "That code has expired. Ask for a new one.");
-  const pending = JSON.parse(v.value) as { codeHash: string; phoneEnc: string; phoneHash: string; attempts: number };
-  const ok = timingSafeEqual(Buffer.from(pending.codeHash), Buffer.from(codeHash(user.id, code.trim())));
-  if (!ok) {
-    pending.attempts += 1;
-    if (pending.attempts >= 3) await db.delete(authVerification).where(eq(authVerification.id, v.id));
-    else await db.update(authVerification).set({ value: JSON.stringify(pending), updatedAt: new Date() }).where(eq(authVerification.id, v.id));
-    throw new PhoneError("BAD_CODE", pending.attempts >= 3 ? "Too many wrong codes. Ask for a new one." : "That code is not right");
-  }
-  await db.delete(authVerification).where(eq(authVerification.id, v.id));
+  // Checked under a row lock, so parallel guesses wait their turn and the 3-attempt limit holds.
+  const checked = await withTenant(SYSTEM_CONTEXT, async (tx) => {
+    const [v] = await tx.select().from(authVerification).where(eq(authVerification.identifier, `phone-enrol:${user.id}`)).for("update");
+    if (!v || v.expiresAt.getTime() < Date.now()) return { ok: false as const, message: "That code has expired. Ask for a new one." };
+    const pending = JSON.parse(v.value) as { codeHash: string; phoneEnc: string; phoneHash: string; attempts: number };
+    const ok = timingSafeEqual(Buffer.from(pending.codeHash), Buffer.from(codeHash(user.id, code.trim())));
+    if (!ok) {
+      pending.attempts += 1;
+      if (pending.attempts >= 3) await tx.delete(authVerification).where(eq(authVerification.id, v.id));
+      else await tx.update(authVerification).set({ value: JSON.stringify(pending), updatedAt: new Date() }).where(eq(authVerification.id, v.id));
+      return { ok: false as const, message: pending.attempts >= 3 ? "Too many wrong codes. Ask for a new one." : "That code is not right" };
+    }
+    await tx.delete(authVerification).where(eq(authVerification.id, v.id));
+    return { ok: true as const, pending };
+  });
+  if (!checked.ok) throw new PhoneError("BAD_CODE", checked.message);
+  const { pending } = checked;
   const phone = await getFieldCrypto().decrypt(pending.phoneEnc);
   const taken = await userByPhone(phone);
   if (taken && taken.id !== user.id) throw new PhoneError("TAKEN", "This number is already used by another account");
   await withTenant(SYSTEM_CONTEXT, (tx) => tx.update(authUser).set({ phoneEnc: pending.phoneEnc, phoneHash: pending.phoneHash, updatedAt: new Date() }).where(eq(authUser.id, user.id)));
   await authAudit("auth.phone_added", user.id, metaOf(headers), { phoneLast4: last4(phone) });
-  await getEmail().send({
-    to: user.email,
-    subject: "A mobile number was added to your account",
-    text: `A mobile number ending ${last4(phone)} can now be used to sign in with a code sent by SMS.\nIf this was not you, remove it on your Security page and tell your administrator.`,
-  });
+  // The number is saved; a failed notice must not make it look as if adding it failed.
+  try {
+    await getEmail().send({
+      to: user.email,
+      subject: "A mobile number was added to your account",
+      text: `A mobile number ending ${last4(phone)} can now be used to sign in with a code sent by SMS.\nIf this was not you, remove it on your Security page and tell your administrator.`,
+    });
+  } catch (err) {
+    logger.error("phone added, but the notice email failed", { error: err instanceof Error ? err.message : String(err) });
+  }
   return { last4: last4(phone) };
 }
 

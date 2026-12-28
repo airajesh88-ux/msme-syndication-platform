@@ -19,7 +19,7 @@ const seeded = new Map(ALL_ROLES.map((r) => [r, new Set<string>(seededPermission
 const now = new Date("2026-12-23T10:00:00Z");
 const fresh = new Date(now.getTime() - 60_000);
 /** Every fact the SoD rules and the delegation limit read, set to "nobody" so only the role grant decides. */
-const ALL_FACTS = { amountPaise: 0n, preparedBy: null, originatedBy: null, bankAccountChangedBy: [], createdBy: null, makerId: null, targetUserId: null, raisedBy: null };
+const ALL_FACTS = { amountPaise: 0n, preparedBy: null, memoAuthors: [], originatedBy: null, bankAccountChangedBy: [], createdBy: null, makerId: null, targetUserId: null, raisedBy: null };
 
 function principal(role: RoleKey, over: Partial<Principal> = {}): Principal {
   const orgType = ROLES[role].orgType;
@@ -138,6 +138,7 @@ describe("segregation of duties (SPEC 5.5): each rule passes and blocks", () => 
   const cases: { rule: string; role: RoleKey; perm: Permission; blocked: object; allowed: object }[] = [
     { rule: "SOD-1", role: "credit_officer", perm: "memo.approve", blocked: { preparedBy: actor }, allowed: { preparedBy: other } },
     { rule: "SOD-1", role: "credit_committee_member", perm: "credit.vote", blocked: { preparedBy: actor }, allowed: { preparedBy: other } },
+    { rule: "SOD-1", role: "credit_officer", perm: "memo.approve", blocked: { preparedBy: other, memoAuthors: [other, actor] }, allowed: { preparedBy: other, memoAuthors: [other] } },
     { rule: "SOD-2", role: "credit_officer", perm: "memo.approve", blocked: { originatedBy: actor }, allowed: { originatedBy: other } },
     { rule: "SOD-3", role: "finance_ops", perm: "payout.approve", blocked: { bankAccountChangedBy: [other, actor] }, allowed: { bankAccountChangedBy: [other] } },
     { rule: "SOD-3b", role: "finance_ops", perm: "payout.approve", blocked: { createdBy: actor }, allowed: { createdBy: other } },

@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { confirmPhoneEnrolment, PhoneError, removePhone, startPhoneEnrolment } from "@msme/auth";
+import { logger } from "@msme/core";
 import { requireSession } from "@/lib/session";
 import { str } from "@/lib/actions";
 
@@ -15,6 +16,7 @@ async function guarded(fn: (h: Headers) => Promise<string>): Promise<Result> {
     return { ok: true, message };
   } catch (e) {
     if (e instanceof PhoneError) return { ok: false, error: e.message, stepUp: e.code === "STEP_UP" };
+    logger.error("phone sign-in step failed", { error: e instanceof Error ? e.message : String(e) });
     return { ok: false, error: "Something went wrong. The error has been logged." };
   }
 }

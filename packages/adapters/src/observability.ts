@@ -11,8 +11,36 @@ export interface Logger {
   child(fields: Record<string, unknown>): Logger;
 }
 
+// Drizzle puts the SQL and every bound value in the message of a failed query ("Failed query: ...
+// params: ..."): names, emails, phone numbers and password hashes. Never let that text out.
+const FAILED_QUERY_RAW = /Failed query: [\s\S]*?\nparams: [^\n]*/g;
+const FAILED_QUERY_JSON = /Failed query: (?:\\.|[^"\\])*?\\nparams: (?:\\[^n]|[^"\\])*/g;
+const PAN = /\b[A-Z]{5}\d{4}[A-Z]\b/g;
+const LONG_DIGITS = /(?<![\w-])\+?\d{10,18}(?![\w-])/g;
+
 export function scrub(s: string): string {
-  return s.replace(SENSITIVE, "$1\"[redacted]\"");
+  return s
+    .replace(FAILED_QUERY_JSON, "Failed query [query and values hidden]")
+    .replace(FAILED_QUERY_RAW, "Failed query [query and values hidden]")
+    .replace(SENSITIVE, "$1\"[redacted]\"")
+    .replace(PAN, "[pan]")
+    .replace(LONG_DIGITS, "[number]");
+}
+
+/**
+ * A message that is safe to log, store or send to the error reporter. For a failed database query it
+ * keeps the database's own reason (code, constraint, message) and drops the query and its values.
+ */
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) {
+    const cause = err.cause as { message?: string; code?: string; constraint?: string } | undefined;
+    if (err.message.startsWith("Failed query:")) {
+      const parts = ["Database error", cause?.code ? `(${cause.code}${cause.constraint ? ` on ${cause.constraint}` : ""})` : "", cause?.message ? `: ${cause.message}` : ""];
+      return scrub(parts.join(" ").replace(/\s+:/, ":").trim());
+    }
+    return scrub(err.message);
+  }
+  return scrub(String(err));
 }
 
 export function createLogger(base: Record<string, unknown> = {}, level: Level = (process.env.LOG_LEVEL as Level) ?? "info"): Logger {
@@ -36,6 +64,6 @@ export interface ErrorReporter {
 }
 export const logErrorReporter = (logger: Logger): ErrorReporter => ({
   capture(err, context) {
-    logger.error(err instanceof Error ? err.message : String(err), { ...context, stack: err instanceof Error ? err.stack : undefined });
+    logger.error(errorMessage(err), { ...context, stack: err instanceof Error ? err.stack : undefined });
   },
 });

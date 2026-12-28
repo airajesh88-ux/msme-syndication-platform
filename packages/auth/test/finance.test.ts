@@ -188,7 +188,12 @@ describe("bank accounts and referral payouts", () => {
     expect(await dbError(getDb().update(payouts).set({ approvals: [{ userId: F3.principal.userId, at: "x", note: null }] }).where(eq(payouts.id, p.id)))).toMatch(/payout_checker_not_maker/);
     expect(await approvePayout(F4, { payoutId: p.id })).toMatchObject({ status: "approved" });
 
-    const batch = await exportPayoutBatch(f2);
+    // Two exports at the same moment (a double click): one file, and the other is told there is nothing to export.
+    const both = await Promise.allSettled([exportPayoutBatch(f2), exportPayoutBatch(f2)]);
+    const made = both.filter((r) => r.status === "fulfilled");
+    expect(made).toHaveLength(1);
+    expect((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ code: "NONE" });
+    const batch = (made[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof exportPayoutBatch>>>).value;
     expect(batch.count).toBeGreaterThanOrEqual(1);
     const file = await readPayoutBatch(f2, batch.id);
     const csv = new TextDecoder().decode(file.bytes);

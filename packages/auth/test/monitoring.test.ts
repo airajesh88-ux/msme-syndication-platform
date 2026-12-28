@@ -11,6 +11,7 @@ import {
   lenderPortfolio,
   loadPrincipal,
   metricsFrom,
+  rawMetricsFrom,
   misView,
   mockScreen,
   monitoringRunTx,
@@ -98,6 +99,19 @@ describe("covenant metrics", () => {
     expect(metricsFrom({ ebitda: "100" }).dscr).toBeNull();
     expect(lastQuarter(new Date("2026-12-24T00:00:00Z"), 45)).toEqual({ period: "2026-Q3", dueOn: "2026-11-14" });
     expect(lastQuarter(new Date("2027-02-10T00:00:00Z"), 45)).toEqual({ period: "2026-Q4", dueOn: "2027-02-14" });
+    // The quarter turns at midnight in India: 1 January 00:30 IST is still 31 December in UTC.
+    expect(lastQuarter(new Date("2026-12-31T19:00:00Z"), 45).period).toBe("2026-Q4");
+  });
+
+  it("tests unrounded values and treats loss-making or negative net worth as a breach of leverage limits", () => {
+    // DSCR 1.245 shows as 1.25 but is below a minimum of 1.25.
+    expect(rawMetricsFrom({ ebitda: "1245", interest: "500", principal_due: "500" }).dscr).toBeCloseTo(1.245);
+    expect(metricsFrom({ ebitda: "1245", interest: "500", principal_due: "500" }).dscr).toBe(1.25);
+    // Negative or zero EBITDA, or negative net worth, has no meaningful leverage: it can never pass a maximum.
+    expect(rawMetricsFrom({ ebitda: "-50", total_debt: "1000" }).debt_to_ebitda).toBe(Infinity);
+    expect(rawMetricsFrom({ ebitda: "0", total_debt: "1000" }).debt_to_ebitda).toBe(Infinity);
+    expect(rawMetricsFrom({ outside_liabilities: "600", net_worth: "-10" }).tol_tnw).toBe(Infinity);
+    expect(rawMetricsFrom({ ebitda: "-50", total_debt: "0" }).debt_to_ebitda).toBeNull();
   });
 });
 

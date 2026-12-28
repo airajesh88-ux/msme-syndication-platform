@@ -24,7 +24,8 @@ export async function ensureOwnerInvitation(log: (o: object) => void = (o) => co
       .select({ id: memberships.id })
       .from(memberships)
       .innerJoin(authUser, eq(authUser.id, memberships.userId))
-      .where(and(eq(authUser.email, email), eq(memberships.roleKey, "platform_admin"), eq(memberships.status, "active")));
+      // Any admin membership, active or not: an owner whose admin access was removed is not re-invited.
+      .where(and(eq(authUser.email, email), eq(memberships.roleKey, "platform_admin")));
     if (admin) return { status: "already_admin" as const };
     const [open] = await tx
       .select({ id: invitations.id })
@@ -42,15 +43,23 @@ export async function ensureOwnerInvitation(log: (o: object) => void = (o) => co
       .values({ orgId: platform!.id, email, name, roleKey: "platform_admin", tokenHash: hashToken(token), expiresAt: new Date(Date.now() + INVITE_TTL_MS) })
       .returning();
     await writeAudit(tx, { userId: null, orgId: platform!.id }, { action: "invitation.created", entityType: "invitation", entityId: inv!.id, after: { email, roleKey: "platform_admin", reason: "owner set-up from OWNER_EMAIL at deploy" } });
-    return { status: "sent" as const, token, orgName: platform!.name };
+    return { status: "sent" as const, token, invitationId: inv!.id, orgName: platform!.name };
   });
   if (result.status !== "sent") return { status: result.status };
   const base = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
-  await getEmail().send({
-    to: email,
-    subject: "Set up your administrator account",
-    text: `Hello ${name},\n\nThis link sets up your own administrator account for ${result.orgName} on the MSME syndication platform. It works once and expires in 72 hours:\n${base}/invite/${result.token}\n\nYou will choose a password and then a passkey or authenticator app. If you were not expecting this, ignore it; nothing happens unless the link is used.`,
-  });
+  try {
+    await getEmail().send({
+      to: email,
+      subject: "Set up your administrator account",
+      text: `Hello ${name},\n\nThis link sets up your own administrator account for ${result.orgName} on the MSME syndication platform. It works once and expires in 72 hours:\n${base}/invite/${result.token}\n\nYou will choose a password and then a passkey or authenticator app. If you were not expecting this, ignore it; nothing happens unless the link is used.`,
+    });
+  } catch (err) {
+    // Nobody received the link, and only its hash is kept, so withdraw it: the next deploy then sends a new one
+    // instead of waiting 72 hours for an invitation nobody can use.
+    await withTenant(SYSTEM_CONTEXT, (tx) => tx.update(invitations).set({ revokedAt: new Date(), updatedAt: new Date() }).where(eq(invitations.id, result.invitationId)));
+    log({ level: "error", msg: "owner set-up link could not be emailed; it was withdrawn and the next deploy will try again", error: err instanceof Error ? err.message : String(err) });
+    return { status: "email_failed" as const };
+  }
   log({ level: "info", msg: "owner set-up link emailed" });
   return { status: "sent" as const };
 }

@@ -26,7 +26,9 @@ import {
 } from "@msme/db";
 import { CONFIG_ITEMS } from "../config/schemas";
 import { getEffectiveConfigTx } from "../config/service";
-import { act, actorOf, DomainError, logStaffAccess, read, type RequestContext } from "../context";
+import { act, actorOf, DomainError, logStaffAccess, read, requireStepUp, type RequestContext } from "../context";
+import { csvCell } from "../csv";
+import { istDate, istEndOfDay } from "../time";
 import { notifyRole, raiseException, recordControlRun } from "../controls/exceptions";
 import { notifyOrg } from "../crm/notify";
 import { sha256 } from "../crm/documents";
@@ -45,31 +47,45 @@ async function creditPolicy(tx: Tx) {
   const v = await getEffectiveConfigTx(tx, "credit.policy");
   return (v?.value ?? CONFIG_ITEMS.find((c) => c.key === "credit.policy")!.initial) as { min_dscr: number; max_debt_to_ebitda: number };
 }
-const addDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const addDays = (days: number) => istDate(new Date(), days);
 const MONITORED = ["disbursed", "monitoring", "renewal_due"];
 
 export const METRIC_LABELS: Record<string, string> = { dscr: "DSCR", debt_to_ebitda: "Debt to EBITDA (annualised)", current_ratio: "Current ratio", tol_tnw: "Outside liabilities to net worth", interest_cover: "Interest cover" };
 export const SUBMISSION_FIELDS = ["revenue", "ebitda", "interest", "principal_due", "total_debt", "current_assets", "current_liabilities", "outside_liabilities", "net_worth"] as const;
 
-/** Quarterly covenant metrics from a submission (figures in rupees for the quarter). */
-export function metricsFrom(f: Record<string, string | number | undefined>) {
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Quarterly covenant metrics from a submission (figures in rupees for the quarter), unrounded, so a
+ * borderline value is tested as it is (1.245 fails a minimum of 1.25) and rounded only for display.
+ * A leverage ratio over zero or negative EBITDA or net worth has no meaningful value and is as bad
+ * as it can be: it is returned as Infinity, so a maximum covenant on it is breached, never passed.
+ */
+export function rawMetricsFrom(f: Record<string, string | number | undefined>) {
   const n = (k: string) => (f[k] === undefined || f[k] === "" ? null : Number(f[k]));
-  const div = (a: number | null, b: number | null) => (a === null || b === null || b === 0 ? null : Math.round((a / b) * 100) / 100);
+  const div = (a: number | null, b: number | null) => (a === null || b === null || b === 0 ? null : a / b);
+  const leverage = (debt: number | null, base: number | null) => (debt === null || base === null ? null : base <= 0 ? (debt > 0 ? Infinity : null) : debt / base);
   const ebitda = n("ebitda");
   const service = n("interest") !== null && n("principal_due") !== null ? n("interest")! + n("principal_due")! : null;
   return {
     dscr: div(ebitda, service),
-    debt_to_ebitda: div(n("total_debt"), ebitda === null ? null : ebitda * 4),
+    debt_to_ebitda: leverage(n("total_debt"), ebitda === null ? null : ebitda * 4),
     current_ratio: div(n("current_assets"), n("current_liabilities")),
-    tol_tnw: div(n("outside_liabilities"), n("net_worth")),
+    tol_tnw: leverage(n("outside_liabilities"), n("net_worth")),
     interest_cover: div(ebitda, n("interest")),
   } as Record<string, number | null>;
 }
 
-/** The last completed calendar quarter, like 2026-Q4, and the day its figures are due. */
+/** The same metrics rounded to two places for screens (Infinity stays, shown as "no meaningful value"). */
+export function metricsFrom(f: Record<string, string | number | undefined>) {
+  return Object.fromEntries(Object.entries(rawMetricsFrom(f)).map(([k, v]) => [k, v === null || !Number.isFinite(v) ? v : round2(v)])) as Record<string, number | null>;
+}
+
+/** The last completed calendar quarter in India, like 2026-Q4, and the day its figures are due. */
 export function lastQuarter(now = new Date(), dueDays = 45) {
-  const q = Math.floor(now.getUTCMonth() / 3); // current quarter index
-  const year = q === 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
+  const [y, mo] = istDate(now).split("-").map(Number) as [number, number];
+  const q = Math.floor((mo - 1) / 3); // current quarter index
+  const year = q === 0 ? y - 1 : y;
   const lastQ = q === 0 ? 4 : q;
   const end = new Date(Date.UTC(year, lastQ * 3, 0));
   return { period: `${year}-Q${lastQ}`, dueOn: new Date(end.getTime() + dueDays * 86_400_000).toISOString().slice(0, 10) };
@@ -123,17 +139,20 @@ export async function addStandardCovenants(ctx: RequestContext, dealId: string) 
 /** Tests every active covenant against a submission; a breach raises an alert at once and puts the deal on the watchlist. */
 async function testSubmissionTx(tx: Tx, submission: typeof borrowerSubmissions.$inferSelect) {
   const r = await rules(tx);
-  const m = metricsFrom(submission.figures as Record<string, string>);
+  const m = rawMetricsFrom(submission.figures as Record<string, string>);
   const active = await tx.select().from(covenants).where(and(eq(covenants.dealId, submission.dealId), eq(covenants.status, "active")));
   const out = [];
   for (const c of active) {
     const [done] = await tx.select({ id: covenantTests.id }).from(covenantTests).where(and(eq(covenantTests.covenantId, c.id), eq(covenantTests.period, submission.period)));
     if (done) continue;
-    const value = m[c.metric] ?? null;
-    const result = value === null ? "no_data" : (c.operator === "min" ? value < c.threshold : value > c.threshold) ? "breach" : "pass";
+    const raw = m[c.metric] ?? null;
+    const result = raw === null ? "no_data" : (c.operator === "min" ? raw < c.threshold : raw > c.threshold) ? "breach" : "pass";
+    // Stored and shown rounded; a ratio over zero or negative earnings or net worth has no number to show.
+    const value = raw === null || !Number.isFinite(raw) ? null : round2(raw);
+    const shown = raw !== null && !Number.isFinite(raw) ? "has no meaningful value (zero or negative base)" : String(value);
     let alertId: string | null = null;
     if (result === "breach") {
-      const { alert } = await raiseAlert(tx, { dealId: c.dealId, kind: "covenant_breach", severity: "high", title: `${METRIC_LABELS[c.metric]} ${value} breaches the ${c.operator === "min" ? "minimum" : "maximum"} of ${c.threshold} for ${submission.period}`, detail: { covenantId: c.id, period: submission.period, value, threshold: c.threshold }, dedupeKey: `breach:${c.id}:${submission.period}` });
+      const { alert } = await raiseAlert(tx, { dealId: c.dealId, kind: "covenant_breach", severity: "high", title: `${METRIC_LABELS[c.metric]} ${shown} breaches the ${c.operator === "min" ? "minimum" : "maximum"} of ${c.threshold} for ${submission.period}`, detail: { covenantId: c.id, period: submission.period, value, threshold: c.threshold }, dedupeKey: `breach:${c.id}:${submission.period}` });
       alertId = alert.id;
       const [onList] = await tx.select({ id: watchlist.id }).from(watchlist).where(and(eq(watchlist.dealId, c.dealId), isNull(watchlist.removedAt)));
       if (!onList) await tx.insert(watchlist).values({ dealId: c.dealId, reason: `Covenant breach: ${METRIC_LABELS[c.metric]} for ${submission.period}`, reviewDue: addDays(r.watchlist_review_days) });
@@ -188,7 +207,7 @@ export async function monitoringRunTx(tx: Tx, now = new Date()) {
   const subs = await tx.select().from(borrowerSubmissions);
   for (const s of subs) tested += (await testSubmissionTx(tx, s)).length;
   const { period, dueOn } = lastQuarter(now, r.submission_due_days);
-  const today = now.toISOString().slice(0, 10);
+  const today = istDate(now);
   let overdue = 0;
   const live = await tx.select({ deal: deals, state: workflowInstances.state }).from(deals).innerJoin(workflowInstances, and(eq(workflowInstances.entityType, "deal"), eq(workflowInstances.entityId, deals.id))).where(inArray(workflowInstances.state, MONITORED));
   for (const { deal, state } of live) {
@@ -200,7 +219,7 @@ export async function monitoringRunTx(tx: Tx, now = new Date()) {
     const key = `submission_${period}`;
     const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.dealId, deal.id), eq(tasks.templateKey, key)));
     if (!open) {
-      const dueAt = new Date(`${dueOn}T23:59:00Z`);
+      const dueAt = istEndOfDay(dueOn);
       const [t] = await tx.insert(tasks).values({ orgId: deal.borrowerOrgId, dealId: deal.id, dealRef: deal.code, workflowState: state, title: `Submit your figures for ${period}`, assigneeRole: "borrower_finance", required: false, dueAt, templateKey: key, href: "/borrower/monitoring" }).returning();
       await tx.insert(slaTimers).values({ taskId: t!.id, orgId: deal.borrowerOrgId, dueAt });
     }
@@ -450,9 +469,11 @@ export async function myGrievances(ctx: RequestContext) {
 
 /** Consent register as CSV (the consent register report). */
 export async function consentRegisterCsv(ctx: RequestContext) {
+  await requireStepUp(ctx, "consent.view");
   return act(ctx, "consent.view", {}, async (tx) => {
-    const rows = await tx.select({ c: consents, org: organizations.name }).from(consents).innerJoin(organizations, eq(organizations.id, consents.orgId)).orderBy(desc(consents.givenAt));
-    const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = await tx.select({ c: consents, org: organizations.name }).from(consents).innerJoin(organizations, eq(organizations.id, consents.orgId)).orderBy(desc(consents.givenAt)).limit(50_000);
+    // Borrowers choose their own organisation names at sign-up, so neutralise formulas.
+    const cell = csvCell;
     const lines = ["borrower,purpose,status,given_at,expires_at,withdrawn_at,text_sha256"];
     for (const { c, org } of rows) lines.push([cell(org), cell(c.purpose), cell(c.status), cell(c.givenAt?.toISOString()), cell(c.expiresAt?.toISOString()), cell(c.withdrawnAt?.toISOString()), cell(c.textSha256)].join(","));
     await writeAudit(tx, actorOf(ctx), { action: "consent.register_exported", entityType: "consent", entityId: null, after: { rows: rows.length } });

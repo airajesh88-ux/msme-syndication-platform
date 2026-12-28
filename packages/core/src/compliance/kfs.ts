@@ -69,7 +69,9 @@ export function computeKfs(allocations: KfsAllocation[], fee: { feeBps: number; 
   if (!allocations.length) throw new Error("A key fact statement needs at least one lender's terms");
   const principal = allocations.reduce((s, a) => s + BigInt(a.amountPaise), 0n);
   const pct = (amount: bigint, bps: number) => (amount * BigInt(bps) + 5_000n) / 10_000n;
-  let arrangement = pct(principal, fee.feeBps);
+  // Same rounding as the mandate letter (rounded down to the paisa), which the invoice charges, so the
+  // fee the borrower is shown here matches the fee on the letter and the invoice exactly.
+  let arrangement = (principal * BigInt(fee.feeBps)) / 10_000n;
   if (arrangement < fee.minimumFeePaise) arrangement = fee.minimumFeePaise;
   const gst = pct(arrangement, fee.gstRateBps);
   const fees = arrangement + gst;

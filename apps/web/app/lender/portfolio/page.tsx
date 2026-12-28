@@ -46,7 +46,7 @@ export default async function LenderPortfolioPage() {
               <p className="mb-2 text-sm">You disbursed {fmtPaise(f.amountPaise)} on {f.disbursedOn}.</p>
               <h3 className="text-sm font-medium">Borrower submissions</h3>
               {subs.length === 0 ? <p className="text-sm text-slate-600">None yet.</p> : (
-                <ul className="mb-2 list-disc pl-5 text-sm">{subs.map((sub) => <li key={sub.id}>{sub.period}: {v.tests.filter((t) => t.submissionId === sub.id).map((t) => { const c = cov.find((x) => x.id === t.covenantId); return <span key={t.id} className="mr-2">{c ? METRIC_LABELS[c.metric] : ""} {t.value ?? "n/a"} <Badge tone={t.result === "pass" ? "green" : t.result === "breach" ? "red" : "slate"}>{t.result.replace("_", " ")}</Badge></span>; })}</li>)}</ul>
+                <ul className="mb-2 list-disc pl-5 text-sm">{subs.map((sub) => <li key={sub.id}>{sub.period}: {v.tests.filter((t) => t.submissionId === sub.id).map((t) => { const c = cov.find((x) => x.id === t.covenantId); return <span key={t.id} className="mr-2">{c ? METRIC_LABELS[c.metric] : ""} {t.value ?? (t.result === "breach" ? "no meaningful value" : "n/a")} <Badge tone={t.result === "pass" ? "green" : t.result === "breach" ? "red" : "slate"}>{t.result.replace("_", " ")}</Badge></span>; })}</li>)}</ul>
               )}
               <h3 className="text-sm font-medium">Reports from the arranger</h3>
               {reps.length === 0 ? <p className="text-sm text-slate-600">None released yet.</p> : reps.map((r) => <details key={r.id} className="text-sm"><summary>{r.period}, released {r.releasedAt ? fmtDate(r.releasedAt) : ""}</summary><pre className="whitespace-pre-wrap text-xs">{r.body}</pre></details>)}
